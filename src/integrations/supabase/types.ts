@@ -43,9 +43,11 @@ export type Database = {
           cues: Json
           duration: number
           id: string
+          r2_exports: Json
           user_id: string
           video_name: string
           video_path: string
+          video_storage: string
         }
         Insert: {
           channel: string
@@ -54,9 +56,11 @@ export type Database = {
           cues?: Json
           duration: number
           id?: string
+          r2_exports?: Json
           user_id?: string
           video_name: string
           video_path: string
+          video_storage?: string
         }
         Update: {
           channel?: string
@@ -65,9 +69,11 @@ export type Database = {
           cues?: Json
           duration?: number
           id?: string
+          r2_exports?: Json
           user_id?: string
           video_name?: string
           video_path?: string
+          video_storage?: string
         }
         Relationships: []
       }
@@ -97,6 +103,72 @@ export type Database = {
           watermark_style?: Json | null
         }
         Relationships: []
+      }
+      r2_uploads: {
+        Row: {
+          cleanup_key: string | null
+          clip_id: string | null
+          config_id: string
+          content_type: string
+          created_at: string
+          file_name: string
+          file_size: number
+          id: string
+          object_key: string
+          project_id: string | null
+          purpose: string
+          status: string
+          upload_id: string | null
+          user_id: string
+        }
+        Insert: {
+          cleanup_key?: string | null
+          clip_id?: string | null
+          config_id: string
+          content_type: string
+          created_at?: string
+          file_name: string
+          file_size: number
+          id?: string
+          object_key: string
+          project_id?: string | null
+          purpose: string
+          status?: string
+          upload_id?: string | null
+          user_id: string
+        }
+        Update: {
+          cleanup_key?: string | null
+          clip_id?: string | null
+          config_id?: string
+          content_type?: string
+          created_at?: string
+          file_name?: string
+          file_size?: number
+          id?: string
+          object_key?: string
+          project_id?: string | null
+          purpose?: string
+          status?: string
+          upload_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "r2_uploads_config_id_fkey"
+            columns: ["config_id"]
+            isOneToOne: false
+            referencedRelation: "user_r2_configs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "r2_uploads_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "clipadas_projects"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_r2_configs: {
         Row: {
@@ -139,7 +211,45 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      finish_r2_upload: {
+        Args: { p_key: string; p_owner: string; p_status: string }
+        Returns: undefined
+      }
+      move_r2_source: {
+        Args: {
+          p_new_key: string
+          p_old_key: string
+          p_owner: string
+          p_project: string
+        }
+        Returns: undefined
+      }
+      reconcile_r2_usage: {
+        Args: { p_before: string; p_observed: number; p_owner: string }
+        Returns: undefined
+      }
+      register_r2_export: {
+        Args: {
+          p_clip: string
+          p_key: string
+          p_owner: string
+          p_project: string
+        }
+        Returns: undefined
+      }
+      reserve_r2_upload: {
+        Args: {
+          p_clip?: string
+          p_key: string
+          p_name: string
+          p_owner: string
+          p_project?: string
+          p_purpose: string
+          p_size: number
+          p_type: string
+        }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never

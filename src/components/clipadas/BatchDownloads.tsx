@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useServerFn } from "@tanstack/react-start";
 import { clipCaptionStyle, clipWatermarkStyle, loadWatermarkImage, useStore } from "@/lib/clipadas-store";
-import { renderClip } from "@/lib/clip-export";
+import { renderAndSaveR2Clip } from "@/lib/r2-export";
+import { r2Multipart } from "@/lib/r2-multipart.functions";
 import { renderClipBatch } from "@/lib/clip-batch";
 import { deliverFile } from "@/lib/downloads";
 
 export function BatchDownloads() {
   const store = useStore();
+  const multipart = useServerFn(r2Multipart);
   const controller = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [result, setResult] = useState<Blob | null>(null);
@@ -22,7 +25,7 @@ export function BatchDownloads() {
       const blob = await renderClipBatch(store.clips, async (clip, onProgress) => {
         const watermark = clipWatermarkStyle(clip, store.watermarkDefault);
         const watermarkImage = watermark.imagePath ? await loadWatermarkImage(watermark.imagePath) : null;
-        return renderClip({ clip, channel: store.session?.channel ?? "", style: clipCaptionStyle(clip, store.captionDefault), watermark, watermarkImage, sourceUrl: store.sourceUrl, signal: abort.signal, onProgress });
+        return renderAndSaveR2Clip({ clip, channel: store.session?.channel ?? "", style: clipCaptionStyle(clip, store.captionDefault), watermark, watermarkImage, sourceUrl: store.sourceUrl, signal: abort.signal, onProgress }, store.projects.find((project) => project.id === store.projectId), multipart);
       }, abort.signal, (completed, total, percent) => {
         setProgress(completed === total ? "Preparando ZIP…" : `Exportando corte ${completed + 1} de ${total} · ${percent}%`);
       });

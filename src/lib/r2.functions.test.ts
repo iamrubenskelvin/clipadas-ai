@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => {
   const upsert = vi.fn(async () => ({ error: null }));
+  const update = vi.fn();
+  const rpc = vi.fn(async () => ({ error: null }));
   const eq = vi.fn();
   let record: Record<string, unknown> | null = null;
   function query() {
     const chain = {
-      select: vi.fn(() => chain), delete: vi.fn(() => chain), update: vi.fn(() => chain),
+      select: vi.fn(() => chain), delete: vi.fn(() => chain), update: (values: unknown) => { update(values); return chain; },
       eq: (column: string, value: string) => { eq(column, value); return chain; },
       maybeSingle: async () => ({ data: record, error: null }),
       then: (resolve: (value: { error: null }) => unknown) => Promise.resolve({ error: null }).then(resolve),
@@ -14,7 +16,7 @@ const fixture = vi.hoisted(() => {
     return chain;
   }
   const client = { from: vi.fn(query) };
-  return { client, eq, upsert, query, context: { userId: "owner-a", supabase: client }, setRecord: (value: Record<string, unknown> | null) => { record = value; } };
+  return { client, eq, upsert, update, rpc, query, context: { userId: "owner-a", supabase: client }, setRecord: (value: Record<string, unknown> | null) => { record = value; } };
 });
 vi.mock("@tanstack/react-start", () => ({ createServerFn: () => {
   let validate: (value: unknown) => unknown = (value) => value;
@@ -26,7 +28,7 @@ vi.mock("@tanstack/react-start", () => ({ createServerFn: () => {
   return chain;
 } }));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
-vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from: () => ({ ...fixture.query(), upsert: fixture.upsert }) } }));
+vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { rpc: fixture.rpc, from: () => ({ ...fixture.query(), upsert: fixture.upsert }) } }));
 vi.mock("./r2.server", () => ({ readR2Usage: vi.fn(async () => 123) }));
 vi.mock("./r2-crypto.server", () => ({ encryptR2Secret: vi.fn(async () => "ciphertext"), decryptR2Secret: vi.fn(async () => "decrypted") }));
 import { getR2Status, r2Manager } from "./r2.functions";
@@ -43,6 +45,7 @@ describe("R2 manager ownership and credential boundary", () => {
   it("disconnect only targets the authenticated user's configuration", async () => {
     await expect(r2Manager({ data: { action: "disconnect" } })).resolves.toMatchObject({ connected: false, can_upload: false });
     expect(fixture.eq).toHaveBeenCalledWith("user_id", "owner-a");
+    expect(fixture.update).toHaveBeenCalledWith(expect.objectContaining({ is_connected: false, access_key_id: "", encrypted_secret_key: "" }));
   });
   it("returns refreshed usage without returning stored credentials", async () => {
     fixture.setRecord({ account_id: "a".repeat(32), bucket_name: "videos", access_key_id: "access", encrypted_secret_key: "ciphertext", is_connected: true });

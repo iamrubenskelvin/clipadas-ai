@@ -11,7 +11,12 @@ import { useAuth } from "./Auth";
 
 const gb = (bytes: number) => (bytes / 1024 ** 3).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export function useR2Status() {
-  const { user } = useAuth(), read = useServerFn(getR2Status);
+  const { user } = useAuth(), read = useServerFn(getR2Status), client = useQueryClient();
+  useEffect(() => {
+    const refresh = () => { if (user) void client.invalidateQueries({ queryKey: ["r2-status", user.id] }); };
+    window.addEventListener("clipadas:r2-usage-changed", refresh);
+    return () => window.removeEventListener("clipadas:r2-usage-changed", refresh);
+  }, [user?.id, client]);
   return useQuery({ queryKey: ["r2-status", user?.id], queryFn: () => read(), enabled: !!user, staleTime: 30000, retry: false });
 }
 export function R2StorageButton() {

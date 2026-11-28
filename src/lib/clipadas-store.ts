@@ -8,6 +8,9 @@ import { fileStem } from "./clip-media";
 import { isNetworkFailure, retryOnNetworkFailure } from "./asr/retry";
 import { MARQVI_STYLE, normalizeCaptionStyle, withCaptionPosition, type CaptionStyle } from "./caption-style";
 import { DEFAULT_WATERMARK, normalizeWatermarkStyle, watermarkFileError, type WatermarkStyle } from "./watermark-style";
+import { pendingUploadKey, type MultipartCall } from "./r2-multipart";
+import { uploadR2File } from "./r2-upload";
+import { r2Multipart } from "./r2-multipart.functions";
 
 type Project = Database["public"]["Tables"]["clipadas_projects"]["Row"];
 interface State { session: Session | null; clips: Clip[]; projectId: string | null; sourceUrl: string | undefined; sourceDuration: number | undefined; sourceName: string; cues: TranscriptCue[]; saving: boolean; error: string | null; projects: Project[]; captionDefault: CaptionStyle; watermarkDefault: WatermarkStyle | null }
@@ -16,6 +19,7 @@ let state = empty;
 const subscribers = new Set<() => void>();
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let localSource: string | undefined;
+let sourceRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 const BUCKET = "clipadas-videos", RECOVERY_TOAST = "clipadas-recovery";
 /** Shows one recovery notice that is replaced on each new attempt instead of stacking. */
 const recoveryToast = (what: string) => (attempt: number, attempts: number) => { toast.loading(`Conexão interrompida; ${what} (tentativa ${attempt} de ${attempts})`, { id: RECOVERY_TOAST }); };
@@ -39,7 +43,7 @@ async function downloadFile(path: string, onRetry: (attempt: number, attempts: n
 }
 function emit() { for (const callback of subscribers) callback(); }
 export function setState(updater: (value: State) => State) { state = updater(state); emit(); }
-export function resetStore() { clearTimeout(saveTimer); if (localSource) URL.revokeObjectURL(localSource); localSource = undefined; state = empty; emit(); }
+export function resetStore() { clearTimeout(saveTimer); clearTimeout(sourceRefreshTimer); if (localSource) URL.revokeObjectURL(localSource); localSource = undefined; state = empty; emit(); }
 export function useStore() { return useSyncExternalStore((callback) => { subscribers.add(callback); return () => { subscribers.delete(callback); }; }, () => state, () => empty); }
 export async function loadProjects() {
   await loadCaptionDefault();
@@ -52,16 +56,52 @@ export async function loadProjects() {
 }
 export async function openProject(project: Project, localUrl?: string) {
   clearTimeout(saveTimer);
-  const response = localUrl ? null : await downloadFile(project.video_path, recoveryToast("tentando abrir o vídeo de novo"), (real) => `A conexão caiu ao abrir o vídeo salvo (${real}). Verifique a internet e abra o projeto de novo.`).finally(() => toast.dismiss(RECOVERY_TOAST));
+  clearTimeout(sourceRefreshTimer);
+  let signedUrl: string | undefined;
+  if (!localUrl && project.video_storage === "r2") {
+    signedUrl = (await r2Multipart({ data: { action: "get_signed_url", key: project.video_path } })).url;
+    if (!signedUrl) throw new Error("Não foi possível abrir o vídeo privado do R2.");
+  }
+  const response = localUrl || signedUrl ? null : await downloadFile(project.video_path, recoveryToast("tentando abrir o vídeo de novo"), (real) => `A conexão caiu ao abrir o vídeo salvo (${real}). Verifique a internet e abra o projeto de novo.`).finally(() => toast.dismiss(RECOVERY_TOAST));
   if (response?.error) throw new Error("Não foi possível abrir o vídeo privado. Entre novamente e reabra o projeto.");
   if (localSource) URL.revokeObjectURL(localSource);
-  localSource = localUrl ?? (response?.data ? URL.createObjectURL(response.data) : undefined);
+  localSource = localUrl ?? signedUrl ?? (response?.data ? URL.createObjectURL(response.data) : undefined);
   setState((s) => ({ ...s, projectId: project.id, sourceUrl: localSource, sourceDuration: project.duration, sourceName: project.video_name, cues: project.cues as unknown as TranscriptCue[], clips: (project.clips as unknown as Clip[]).map((clip) => ({ ...clip, captionStyle: clipCaptionStyle(clip, s.captionDefault), watermarkStyle: normalizeWatermarkStyle(clip.watermarkStyle, { ...DEFAULT_WATERMARK, opacity: clip.watermark ?? DEFAULT_WATERMARK.opacity }) })), error: null,
     session: { platform: "youtube", url: "", channel: project.channel, sensitivity: "padrao", isLive: false } }));
+  if (project.video_storage === "r2") {
+    const renew = async () => {
+      if (state.projectId !== project.id) return;
+      try {
+        const latest = await supabase.from("clipadas_projects").select("video_path").eq("id", project.id).single();
+        if (latest.error || !latest.data) throw new Error("Não foi possível renovar o acesso privado ao vídeo.");
+        const signed = await r2Multipart({ data: { action: "get_signed_url", key: latest.data.video_path } });
+        if (!signed.url) throw new Error("Não foi possível renovar o acesso privado ao vídeo.");
+        if (state.projectId !== project.id) return;
+        setState((s) => ({ ...s, sourceUrl: signed.url }));
+        sourceRefreshTimer = setTimeout(() => void renew(), 110 * 60 * 1000);
+      } catch {
+        if (state.projectId === project.id) sourceRefreshTimer = setTimeout(() => void renew(), 30000);
+      }
+    };
+    sourceRefreshTimer = setTimeout(() => void renew(), 110 * 60 * 1000);
+  }
 }
-export async function uploadProject(file: File, duration: number, cues: TranscriptCue[], channel: string, onStep: (step: string) => void = () => {}): Promise<string> {
+export async function uploadProject(file: File, duration: number, cues: TranscriptCue[], channel: string, onStep: (step: string) => void = () => {}, r2?: { call: MultipartCall; signal: AbortSignal; onProgress: (sent: number, total: number) => void }): Promise<string> {
   const { data } = await supabase.auth.getUser();
   if (!data.user) throw new Error("Entre na sua conta para salvar e analisar o vídeo.");
+  if (r2) {
+    const uploaded = await uploadR2File(file, { ...r2, owner: data.user.id });
+    r2.signal.throwIfAborted();
+    onStep("Salvando o projeto privado no R2");
+    const saved = await r2.call({ data: { action: "register_source", key: uploaded.key, duration, channel, cues } });
+    if (!saved.projectId) throw new Error("O vídeo foi enviado, mas o projeto não foi salvo. Retome para tentar novamente.");
+    const { data: project, error } = await supabase.from("clipadas_projects").select().eq("id", saved.projectId).single();
+    if (error || !project) throw new Error("Não foi possível abrir o projeto salvo. Retome o envio para tentar novamente.");
+    await openProject(project, URL.createObjectURL(file));
+    localStorage.removeItem(pendingUploadKey(data.user.id));
+    await loadProjects();
+    return project.id;
+  }
   const id = crypto.randomUUID();
   const path = `${data.user.id}/${id}/${fileStem(file.name)}`;
   const lost = (real: string) => `a conexão caiu durante o envio (${real}). Verifique a internet e tente de novo.`;

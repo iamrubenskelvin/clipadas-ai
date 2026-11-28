@@ -34,4 +34,7 @@ use the editor.
 - Keep target TanStack bootstrap and generated Cloud clients rather than imported runtime configuration; this prevents cross-project credentials and framework regressions.
 - AI analysis uses the Lovable Gateway SDK behind a bearer-authenticated streaming endpoint; user-scoped reads and writes remain protected by row-level policies.
 - Per-user R2 credentials are handled only by authenticated server functions and stored with AES-GCM bound to the owner; browsers read safe status columns only, so credentials never cross the client boundary.
-- Phase 1 R2 checks gate new uploads while existing Cloud media paths remain unchanged; later storage transport can be added without rewriting the video editor.
+- New source videos and rendered cuts use owner-registered R2 multipart sessions with atomic database quota reservations; legacy Cloud media paths remain readable to avoid breaking existing projects.
+- Multipart RPCs verify owner, configuration and upload identity before signing, and reconcile uploaded parts with R2 instead of trusting browser checkpoints to prevent cross-account access and incomplete completion.
+- Only remove temp originals after every rendered cut is durable; move the original timeline to the project's private clips/source path first because the unchanged editor requires it for re-editing.
+- Disconnect scrubs R2 credentials but retains the configuration identity, and reconnection cannot switch buckets with linked media, so saved projects remain reconnectable.

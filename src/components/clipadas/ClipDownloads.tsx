@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, Download, FileText, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useServerFn } from "@tanstack/react-start";
 import type { Clip } from "@/lib/clipadas";
 import type { CaptionStyle } from "@/lib/caption-style";
 import type { WatermarkStyle } from "@/lib/watermark-style";
 import { fileStem, postText, VIDEO_WIDTH, VIDEO_HEIGHT } from "@/lib/clip-media";
 import { deliverFile } from "@/lib/downloads";
-import { renderClip } from "@/lib/clip-export";
+import { renderAndSaveR2Clip } from "@/lib/r2-export";
+import { r2Multipart } from "@/lib/r2-multipart.functions";
+import { useStore } from "@/lib/clipadas-store";
 
 export function ClipDownloads({ clip, channel, style, watermark, watermarkImage, sourceUrl }: { clip: Clip; channel: string; style: CaptionStyle; watermark: WatermarkStyle; watermarkImage: HTMLImageElement | null; sourceUrl?: string | undefined }) {
+  const store = useStore(), multipart = useServerFn(r2Multipart);
   const [progress, setProgress] = useState<number | null>(null);
   const [result, setResult] = useState<{ blob: Blob; extension: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,13 +21,13 @@ export function ClipDownloads({ clip, channel, style, watermark, watermarkImage,
   useEffect(() => {
     setResult(null); setProgress(null); setError(null);
     return () => { controller.current?.abort(); };
-  }, [clip.start, clip.end, clip.watermark, clip.subtitle, clip.captions, style, watermark, watermarkImage, channel, sourceUrl]);
+  }, [clip.start, clip.end, clip.watermark, clip.subtitle, clip.captions, style, watermark, watermarkImage, channel, store.projectId]);
 
   async function prepare() {
     const abort = new AbortController(); controller.current = abort;
     setProgress(0); setResult(null); setError(null);
     try {
-      const output = await renderClip({ clip, channel, style, watermark, watermarkImage, sourceUrl, signal: abort.signal, onProgress: setProgress });
+      const output = await renderAndSaveR2Clip({ clip, channel, style, watermark, watermarkImage, sourceUrl, signal: abort.signal, onProgress: setProgress }, store.projects.find((project) => project.id === store.projectId), multipart);
       if (!abort.signal.aborted) setResult(output);
     } catch (e) {
       if (!abort.signal.aborted) setError(e instanceof Error ? e.message : "Não foi possível exportar o vídeo.");
