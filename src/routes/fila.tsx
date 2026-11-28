@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CaptionStyle } from "@/lib/caption-style";
 import type { WatermarkStyle } from "@/lib/watermark-style";
 import { toast } from "sonner";
-import { Trash2, Plus, CalendarClock, Undo2, Film } from "lucide-react";
+import { Trash2, Plus, CalendarClock, Undo2, Film, CalendarDays, Upload } from "lucide-react";
 import { Brand } from "@/components/clipadas/Brand";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -25,6 +25,10 @@ import { editCueText } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
 import { AccountButton } from "@/components/clipadas/Auth";
 import { ProjectAwaitingClips } from "@/components/clipadas/ProjectAwaitingClips";
+import { OriginalStorage } from "@/components/clipadas/OriginalStorage";
+import { ProcessingJobs } from "@/components/clipadas/ProcessingJobs";
+import { R2StorageButton } from "@/components/clipadas/R2Storage";
+import { Switch } from "@/components/ui/switch";
 
 export const Route = createFileRoute("/fila")({
   head: () => ({
@@ -116,6 +120,8 @@ function Fila() {
   if (store.clips.length === 0) {
     return (
       <Shell>
+        <OriginalStorage />
+        <div className="px-4 md:px-8 py-4"><ProcessingJobs {...(store.projectId ? { projectId: store.projectId } : {})} /></div>
         <div className="flex-1 flex items-center justify-center p-6">
           <ProjectAwaitingClips />
         </div>
@@ -133,6 +139,8 @@ function Fila() {
         </div>
       }
     >
+      <OriginalStorage />
+      <div className="px-4 md:px-8"><ProcessingJobs {...(store.projectId ? { projectId: store.projectId } : {})} /></div>
       <div className="px-4 md:px-8 py-3 border-b border-edge flex flex-wrap items-center gap-3">
         <p className="text-[13px] text-muted-foreground flex-1 min-w-[220px]">Agenda local · nenhuma conta conectada. Nada é enviado às redes, mesmo depois do horário escolhido.</p>
         <AccountStatus />
@@ -199,12 +207,12 @@ function Fila() {
 function Shell({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="flex items-center gap-4 md:gap-6 px-4 md:px-8 h-16 border-b border-edge">
+      <header className="flex items-center gap-2 md:gap-6 px-4 md:px-8 h-16 border-b border-edge">
         <Brand />
         <div className="hidden md:block h-6 w-px bg-edge" />
         <h1 className="hidden md:block font-display text-[20px] font-semibold">Fila de revisão</h1>
         {right}
-        <div className="ml-auto"><AccountButton /></div>
+        <div className="ml-auto flex gap-1"><Button asChild variant="ghost" size="icon" aria-label="Calendário" title="Calendário"><Link to="/calendario"><CalendarDays /></Link></Button><Button asChild variant="ghost" size="icon" aria-label="Enviar vídeo" title="Enviar vídeo"><Link to="/"><Upload /></Link></Button><R2StorageButton /><AccountButton /></div>
       </header>
       {children}
     </div>
@@ -224,6 +232,7 @@ function Editor({ clip, channel, now, slot, takenSlots, onApprove, onRemove }: {
     return upcomingSlots(now, 7).filter((d) => d > now && !taken.has(d.toISOString())).map((d) => d.toISOString());
   }, [now, takenSlots, clip.slot]);
   const editable = clip.status !== "published";
+  const mediaEditable = editable && !!source;
   const captionStyle = useMemo(() => clipCaptionStyle(clip, store.captionDefault), [clip.captionStyle, store.captionDefault]); // eslint-disable-line react-hooks/exhaustive-deps
   const watermarkStyle = useMemo(() => clipWatermarkStyle(clip, store.watermarkDefault), [clip.watermarkStyle, clip.watermark, store.watermarkDefault]); // eslint-disable-line react-hooks/exhaustive-deps
   const watermarkImage = useWatermarkImage(watermarkStyle.imagePath);
@@ -255,10 +264,10 @@ function Editor({ clip, channel, now, slot, takenSlots, onApprove, onRemove }: {
     <article className="rounded-[18px] bg-panel border border-edge p-4 md:p-5 flex flex-col sm:flex-row gap-5 md:gap-6">
       <div className="w-full max-w-[250px] mx-auto sm:mx-0 sm:w-[220px] md:w-[250px] shrink-0">
         <ClipPlayer clip={clip} channel={channel} style={captionStyle} watermark={watermarkStyle} watermarkImage={watermarkImage.image} sourceUrl={source?.url} seek={seek} onTime={setPlayhead}
-          onCaptionMove={editable ? moveCaption : undefined} onWatermarkMove={editable ? moveWatermark : undefined} />
+          onCaptionMove={mediaEditable ? moveCaption : undefined} onWatermarkMove={mediaEditable ? moveWatermark : undefined} />
         {source && <p className="mt-2 text-[11px] text-muted-foreground break-all">{source.name}</p>}
         {editable && <p className="mt-1 text-[11px] text-muted-foreground">Pause e arraste a legenda ou a marca-d'água no vídeo.</p>}
-        <ClipTrim key={store.projectId ?? "no-source"} clip={clip} playhead={playhead} sourceDuration={source?.duration} disabled={!editable} onSeek={seekTo} onChange={(start, end) => updateClip(clip.id, { start, end, captions: store.cues.filter((cue) => cue.end > start && cue.start < end).map((cue) => clip.captions.find((edited) => edited.id === cue.id) ?? cue) })} />
+        <ClipTrim key={store.projectId ?? "no-source"} clip={clip} playhead={playhead} sourceDuration={source?.duration} disabled={!mediaEditable} onSeek={seekTo} onChange={(start, end) => updateClip(clip.id, { start, end, captions: store.cues.filter((cue) => cue.end > start && cue.start < end).map((cue) => clip.captions.find((edited) => edited.id === cue.id) ?? cue) })} />
       </div>
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -282,13 +291,12 @@ function Editor({ clip, channel, now, slot, takenSlots, onApprove, onRemove }: {
           {visibleCues.map((cue) => <label key={cue.id} className="block text-[11px] text-muted-foreground">{fmtTime(cue.start)} — {fmtTime(cue.end)} · {cue.words?.length ? "palavra por palavra" : "frase inteira"}<textarea aria-label={`Legenda ${cue.id}`} value={cue.text} disabled={!editable} rows={2} onChange={(e) => updateClip(clip.id, { captions: clip.captions.map((item) => item.id === cue.id ? editCueText(item, e.target.value) : item) })} className="mt-1 w-full p-3 bg-background border border-edge rounded-lg text-foreground text-[13px] resize-y" /></label>)}
         </section>
         <section aria-label="Censura" className="mt-3 rounded-lg border border-edge p-3">
-          <label className="flex items-center gap-2 text-[13px] font-semibold"><input type="checkbox" checked={clip.censor === true} disabled={!editable} onChange={(e) => updateClip(clip.id, { censor: e.target.checked })} />Censurar palavrões</label>
-          <p className="mt-1 text-[11px] text-muted-foreground">Mascara na legenda (ex.: p***) e silencia só a palavra, na prévia e nos vídeos baixados. A transcrição original não muda.</p>
+          <label className="flex items-center gap-2 text-[13px] font-semibold"><Switch aria-label="Censurar palavrões" checked={clip.censor === true} disabled={!mediaEditable} onCheckedChange={(checked) => updateClip(clip.id, { censor: checked })} />Censurar palavrões</label>
           {clip.censor === true && hasUntimedProfanity(clip.captions, clip.start, clip.end) && <p className="mt-1 text-[11px] text-muted-foreground">Algumas falas não têm horário por palavra (legenda importada): nelas o palavrão é só mascarado, o áudio não é silenciado.</p>}
         </section>
-        <CaptionStylePanel style={captionStyle} disabled={!editable} onChange={(next) => updateClip(clip.id, { captionStyle: next })} />
-        <CaptionPositionPanel style={captionStyle} fallback={store.captionDefault} disabled={!editable} onChange={moveCaption} />
-        <WatermarkPanel style={watermarkStyle} image={watermarkImage.image} imageError={watermarkImage.error} onRetryImage={watermarkImage.retry} channel={channel} disabled={!editable} onChange={moveWatermark} />
+        <CaptionStylePanel style={captionStyle} disabled={!mediaEditable} onChange={(next) => updateClip(clip.id, { captionStyle: next })} />
+        <CaptionPositionPanel style={captionStyle} fallback={store.captionDefault} disabled={!mediaEditable} onChange={moveCaption} />
+        <WatermarkPanel style={watermarkStyle} image={watermarkImage.image} imageError={watermarkImage.error} onRetryImage={watermarkImage.retry} channel={channel} disabled={!mediaEditable} onChange={moveWatermark} />
         <ClipDownloads clip={clip} channel={channel} style={captionStyle} watermark={watermarkStyle} watermarkImage={watermarkImage.image} sourceUrl={source?.url} />
         <div className="text-[12px] text-muted-foreground mt-4 mb-2">Destinos pretendidos · contas não conectadas</div>
         <div className="flex flex-wrap items-center gap-2">

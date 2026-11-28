@@ -1,0 +1,2 @@
+ALTER TABLE public.clipadas_projects DROP CONSTRAINT clipadas_projects_video_storage_check;
+ALTER TABLE public.clipadas_projects ADD CONSTRAINT clipadas_projects_video_storage_check CHECK (video_storage IN ('cloud','r2','youtube'));

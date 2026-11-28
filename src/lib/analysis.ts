@@ -26,7 +26,7 @@ export function selectionsToClips(selections: Selection[], cues: TranscriptCue[]
     if (outsidePreferred && !justification) throw new Error("Seleção da IA inválida: cortes fora de 30–60 segundos precisam de justificativa contextual.");
     const captions = cues.slice(startIndex, endIndex + 1).map((cue) => ({ ...cue }));
     return { id: crypto.randomUUID(), title: selection.title.trim(), reason: outsidePreferred ? `${selection.reason.trim()} Justificativa da duração: ${justification}` : selection.reason.trim(), relevance: selection.relevance, start: first.start, end: last.end, captions,
-      caption: "", hashtags: "", subtitle: captions.flatMap((cue) => cue.text.split(/\s+/)), socials: ["tiktok", "reels", "shorts"], slot: null, status: "pending", watermark: WATERMARK_DEFAULT, thumb: 0, kind: "serio" };
+      caption: "", hashtags: "", subtitle: captions.flatMap((cue) => cue.text.split(/\s+/)), socials: ["tiktok", "reels", "shorts"], slot: null, status: "pending", watermark: WATERMARK_DEFAULT, thumb: 0, kind: "serio", censor: false };
   });
   // Keep the strongest evidence-backed selection when >=80% of the shorter cut is shared.
   const kept: Clip[] = [];

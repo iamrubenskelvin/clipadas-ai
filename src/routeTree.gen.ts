@@ -10,12 +10,19 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CalendarioRouteImport } from './routes/calendario'
 import { Route as FilaRouteImport } from './routes/fila'
 import { Route as ApiAnalyzeRouteImport } from './routes/api/analyze'
+import { Route as ApiPublicProcessingWorkerRouteImport } from './routes/api/public/processing-worker'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CalendarioRoute = CalendarioRouteImport.update({
+  id: '/calendario',
+  path: '/calendario',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FilaRoute = FilaRouteImport.update({
@@ -28,35 +35,65 @@ const ApiAnalyzeRoute = ApiAnalyzeRouteImport.update({
   path: '/api/analyze',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicProcessingWorkerRoute =
+  ApiPublicProcessingWorkerRouteImport.update({
+    id: '/api/public/processing-worker',
+    path: '/api/public/processing-worker',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/calendario': typeof CalendarioRoute
   '/fila': typeof FilaRoute
   '/api/analyze': typeof ApiAnalyzeRoute
+  '/api/public/processing-worker': typeof ApiPublicProcessingWorkerRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/calendario': typeof CalendarioRoute
   '/fila': typeof FilaRoute
   '/api/analyze': typeof ApiAnalyzeRoute
+  '/api/public/processing-worker': typeof ApiPublicProcessingWorkerRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/calendario': typeof CalendarioRoute
   '/fila': typeof FilaRoute
   '/api/analyze': typeof ApiAnalyzeRoute
+  '/api/public/processing-worker': typeof ApiPublicProcessingWorkerRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/fila' | '/api/analyze'
+  fullPaths:
+    | '/'
+    | '/calendario'
+    | '/fila'
+    | '/api/analyze'
+    | '/api/public/processing-worker'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/fila' | '/api/analyze'
-  id: '__root__' | '/' | '/fila' | '/api/analyze'
+  to:
+    | '/'
+    | '/calendario'
+    | '/fila'
+    | '/api/analyze'
+    | '/api/public/processing-worker'
+  id:
+    | '__root__'
+    | '/'
+    | '/calendario'
+    | '/fila'
+    | '/api/analyze'
+    | '/api/public/processing-worker'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CalendarioRoute: typeof CalendarioRoute
   FilaRoute: typeof FilaRoute
   ApiAnalyzeRoute: typeof ApiAnalyzeRoute
+  ApiPublicProcessingWorkerRoute: typeof ApiPublicProcessingWorkerRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -66,6 +103,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/calendario': {
+      id: '/calendario'
+      path: '/calendario'
+      fullPath: '/calendario'
+      preLoaderRoute: typeof CalendarioRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/fila': {
@@ -82,13 +126,22 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAnalyzeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/processing-worker': {
+      id: '/api/public/processing-worker'
+      path: '/api/public/processing-worker'
+      fullPath: '/api/public/processing-worker'
+      preLoaderRoute: typeof ApiPublicProcessingWorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CalendarioRoute: CalendarioRoute,
   FilaRoute: FilaRoute,
   ApiAnalyzeRoute: ApiAnalyzeRoute,
+  ApiPublicProcessingWorkerRoute: ApiPublicProcessingWorkerRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

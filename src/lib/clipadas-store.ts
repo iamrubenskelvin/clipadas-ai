@@ -58,22 +58,24 @@ export async function openProject(project: Project, localUrl?: string) {
   clearTimeout(saveTimer);
   clearTimeout(sourceRefreshTimer);
   let signedUrl: string | undefined;
-  if (!localUrl && project.video_storage === "r2") {
+  const hasSource = !project.original_deleted_at && !project.original_delete_pending && project.video_storage !== "youtube";
+  if (hasSource && !localUrl && project.video_storage === "r2") {
     signedUrl = (await r2Multipart({ data: { action: "get_signed_url", key: project.video_path } })).url;
     if (!signedUrl) throw new Error("Não foi possível abrir o vídeo privado do R2.");
   }
-  const response = localUrl || signedUrl ? null : await downloadFile(project.video_path, recoveryToast("tentando abrir o vídeo de novo"), (real) => `A conexão caiu ao abrir o vídeo salvo (${real}). Verifique a internet e abra o projeto de novo.`).finally(() => toast.dismiss(RECOVERY_TOAST));
+  const response = !hasSource || localUrl || signedUrl ? null : await downloadFile(project.video_path, recoveryToast("tentando abrir o vídeo de novo"), (real) => `A conexão caiu ao abrir o vídeo salvo (${real}). Verifique a internet e abra o projeto de novo.`).finally(() => toast.dismiss(RECOVERY_TOAST));
   if (response?.error) throw new Error("Não foi possível abrir o vídeo privado. Entre novamente e reabra o projeto.");
   if (localSource) URL.revokeObjectURL(localSource);
-  localSource = localUrl ?? signedUrl ?? (response?.data ? URL.createObjectURL(response.data) : undefined);
-  setState((s) => ({ ...s, projectId: project.id, sourceUrl: localSource, sourceDuration: project.duration, sourceName: project.video_name, cues: project.cues as unknown as TranscriptCue[], clips: (project.clips as unknown as Clip[]).map((clip) => ({ ...clip, captionStyle: clipCaptionStyle(clip, s.captionDefault), watermarkStyle: normalizeWatermarkStyle(clip.watermarkStyle, { ...DEFAULT_WATERMARK, opacity: clip.watermark ?? DEFAULT_WATERMARK.opacity }) })), error: null,
+  localSource = hasSource ? localUrl ?? signedUrl ?? (response?.data ? URL.createObjectURL(response.data) : undefined) : undefined;
+  setState((s) => ({ ...s, projectId: project.id, sourceUrl: localSource, sourceDuration: project.duration, sourceName: project.video_name, cues: project.cues as unknown as TranscriptCue[], clips: (project.clips as unknown as Clip[]).map((clip) => ({ ...clip, censor: clip.censor === true, captionStyle: clipCaptionStyle(clip, s.captionDefault), watermarkStyle: normalizeWatermarkStyle(clip.watermarkStyle, { ...DEFAULT_WATERMARK, opacity: clip.watermark ?? DEFAULT_WATERMARK.opacity }) })), error: null,
     session: { platform: "youtube", url: "", channel: project.channel, sensitivity: "padrao", isLive: false } }));
-  if (project.video_storage === "r2") {
+  if (hasSource && project.video_storage === "r2") {
     const renew = async () => {
       if (state.projectId !== project.id) return;
       try {
-        const latest = await supabase.from("clipadas_projects").select("video_path").eq("id", project.id).single();
+        const latest = await supabase.from("clipadas_projects").select("video_path,original_deleted_at,original_delete_pending").eq("id", project.id).single();
         if (latest.error || !latest.data) throw new Error("Não foi possível renovar o acesso privado ao vídeo.");
+        if (latest.data.original_deleted_at || latest.data.original_delete_pending) { setState((s) => ({ ...s, sourceUrl: undefined })); return; }
         const signed = await r2Multipart({ data: { action: "get_signed_url", key: latest.data.video_path } });
         if (!signed.url) throw new Error("Não foi possível renovar o acesso privado ao vídeo.");
         if (state.projectId !== project.id) return;
@@ -139,12 +141,12 @@ export function queueSave() {
   setState((s) => ({ ...s, saving: true }));
   saveTimer = setTimeout(() => {
     void supabase.from("clipadas_projects").update({ clips: clips as unknown as Json }).eq("id", id).then(({ error }) => {
-      if (state.projectId === id) setState((s) => ({ ...s, saving: false, error: error ? `Alterações não salvas: ${error.message}` : null }));
+      if (state.projectId === id) setState((s) => ({ ...s, saving: false, error: error ? `Alterações não salvas: ${error.message}` : null, projects: error ? s.projects : s.projects.map((project) => project.id === id ? { ...project, clips: clips as unknown as Json } : project) }));
     });
   }, 400);
 }
 export function applyAnalysis(clips: Clip[]) {
-  setState((s) => ({ ...s, clips: clips.map((clip) => ({ ...clip, captionStyle: clipCaptionStyle(clip, s.captionDefault), watermarkStyle: clipWatermarkStyle(clip, s.watermarkDefault) })) }));
+  setState((s) => ({ ...s, clips: clips.map((clip) => ({ ...clip, censor: clip.censor === true, captionStyle: clipCaptionStyle(clip, s.captionDefault), watermarkStyle: clipWatermarkStyle(clip, s.watermarkDefault) })) }));
   queueSave();
 }
 

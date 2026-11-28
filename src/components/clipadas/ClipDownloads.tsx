@@ -21,7 +21,23 @@ export function ClipDownloads({ clip, channel, style, watermark, watermarkImage,
   useEffect(() => {
     setResult(null); setProgress(null); setError(null);
     return () => { controller.current?.abort(); };
-  }, [clip.start, clip.end, clip.watermark, clip.subtitle, clip.captions, style, watermark, watermarkImage, channel, store.projectId]);
+  }, [clip.start, clip.end, clip.watermark, clip.subtitle, clip.captions, clip.censor, style, watermark, watermarkImage, channel, store.projectId]);
+  const project = store.projects.find((p) => p.id === store.projectId);
+  const savedKey = (project?.r2_exports as Record<string, string> | undefined)?.[clip.id];
+  const [savedUrl, setSavedUrl] = useState<string | null>(null);
+  useEffect(() => { setSavedUrl(null); }, [store.projectId, savedKey]);
+  async function savedCut(download: boolean) {
+    if (!savedKey) return;
+    setError(null);
+    try {
+      const signed = await multipart({ data: { action: "get_signed_url", key: savedKey } });
+      if (!signed.url) throw new Error("Corte salvo indisponível.");
+      if (!download) { setSavedUrl(signed.url); return; }
+      const response = await fetch(signed.url);
+      if (!response.ok) throw new Error("Não foi possível baixar o corte salvo.");
+      await deliverFile(await response.blob(), `${fileStem(clip.title)}-9x16.${savedKey.split(".").at(-1) ?? "mp4"}`);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível abrir o corte."); }
+  }
 
   async function prepare() {
     const abort = new AbortController(); controller.current = abort;
@@ -46,7 +62,8 @@ export function ClipDownloads({ clip, channel, style, watermark, watermarkImage,
   return (
     <section className="mt-5 border-t border-edge pt-4 space-y-3" aria-label="Downloads do clipe">
       <h2 className="text-[14px] font-semibold flex gap-2 items-center"><Download className="w-4 h-4 text-cyan" /> Downloads · 9:16</h2>
-      <p className="text-[12px] text-muted-foreground">{sourceUrl ? `Vídeo original · ${VIDEO_WIDTH} × ${VIDEO_HEIGHT} · áudio original` : "Vídeo original indisponível. Reabra o projeto para exportar."}</p>
+      {savedKey && <div className="space-y-2"><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void savedCut(true)}><Download />Baixar corte salvo</Button><Button variant="ghost" onClick={() => void savedCut(false)}>Ver corte salvo</Button></div>{savedUrl && <video src={savedUrl} controls playsInline aria-label="Corte finalizado salvo no R2" className="w-full max-h-80 rounded-lg" />}</div>}
+      <p className="text-[12px] text-muted-foreground">{sourceUrl ? `Vídeo original · ${VIDEO_WIDTH} × ${VIDEO_HEIGHT} · áudio original` : project?.original_deleted_at ? "Original excluído. Corte finalizado preservado." : "Vídeo original indisponível. Reabra o projeto para exportar."}</p>
       {progress !== null ? (
         <div>
           <div className="flex items-center gap-2 text-[13px]" role="status"><Loader2 className="w-4 h-4 animate-spin" /><span className="flex-1">Exportando {progress}%</span><Button variant="ghost" size="icon" title="Cancelar exportação" aria-label="Cancelar exportação" onClick={() => controller.current?.abort()}><X /></Button></div>

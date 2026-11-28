@@ -1,0 +1,2 @@
+CREATE FUNCTION public.cleanup_deleted_user_processing_jobs() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN DELETE FROM public.processing_jobs WHERE user_id=OLD.id; RETURN OLD; END $$;
+CREATE TRIGGER cleanup_processing_jobs_on_user_delete AFTER DELETE ON auth.users FOR EACH ROW EXECUTE FUNCTION public.cleanup_deleted_user_processing_jobs();

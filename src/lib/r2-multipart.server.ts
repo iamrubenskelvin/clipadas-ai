@@ -5,6 +5,7 @@ import type { Database, Json } from "@/integrations/supabase/types";
 import { decryptR2Secret } from "./r2-crypto.server";
 import { r2Client, readR2Usage } from "./r2.server";
 import { assertOwnerKey, r2SafeFileName, R2_PART_BYTES, R2_PART_URL_SECONDS, R2_READ_URL_SECONDS, validateUploadedParts, type MultipartAction, type MultipartResult } from "./r2-multipart";
+import { enqueueR2Job } from "./processing.server";
 
 type Client = SupabaseClient<Database>;
 const check = (error: { message: string } | null) => { if (error) throw new Error("Não foi possível salvar o estado do envio R2. Tente novamente."); };
@@ -149,10 +150,27 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
         const created = await user.from("clipadas_projects").insert({ id, user_id: userId, channel: data.channel, video_path: item.object_key, video_storage: "r2", video_name: item.file_name, duration: data.duration, cues: data.cues as unknown as Json }); check(created.error);
       }
       const linked = await admin.from("r2_uploads").update({ project_id: id }).eq("id", item.id).eq("user_id", userId); check(linked.error);
+      await enqueueR2Job(admin, userId, id, item.object_key, data.duration);
       return { key: item.object_key, projectId: id };
     }
     if (data.action === "delete_object") {
       const refs = await user.from("clipadas_projects").select("id, video_path, r2_exports").eq("user_id", userId); check(refs.error);
+      if (data.originalProjectId) {
+        if (data.confirmed !== true || item.purpose !== "source" || item.project_id !== data.originalProjectId) throw new Error("Confirme a exclusão somente do original deste projeto.");
+        if (refs.data?.some((p) => Object.values((p.r2_exports ?? {}) as Record<string,string>).includes(item.object_key) || (p.video_path === item.object_key && p.id !== data.originalProjectId))) throw new Error("Não é permitido excluir um corte final ou o original de outro projeto.");
+        const claimed = await admin.rpc("claim_original_deletion", { p_owner: userId, p_project: data.originalProjectId, p_key: item.object_key });
+        if (claimed.error) throw new Error("Aguarde o processamento antes de excluir o original ou reabra o projeto para conferir a fonte.");
+        let objectDeleted = false;
+        try {
+          await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: item.object_key })); objectDeleted = true;
+          const removed = await admin.rpc("finish_r2_upload", { p_owner: userId, p_key: item.object_key, p_status: "deleted" }); check(removed.error);
+          const marked = await admin.from("clipadas_projects").update({ original_deleted_at: new Date().toISOString(), original_delete_pending: false }).eq("id", data.originalProjectId).eq("user_id", userId).eq("video_path", item.object_key); check(marked.error);
+          return { key: item.object_key };
+        } catch (failure) {
+          if (!objectDeleted) { const released = await admin.from("clipadas_projects").update({ original_delete_pending: false }).eq("id", data.originalProjectId).eq("user_id", userId); check(released.error); }
+          throw failure;
+        }
+      }
       if (refs.data?.some((p) => p.video_path === item.object_key || Object.values((p.r2_exports ?? {}) as Record<string,string>).includes(item.object_key))) throw new Error("Este arquivo ainda é necessário para o projeto. Os temporários são removidos após salvar todos os cortes.");
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: item.object_key }));
       const removed = await admin.rpc("finish_r2_upload", { p_owner: userId, p_key: item.object_key, p_status: "deleted" }); check(removed.error);

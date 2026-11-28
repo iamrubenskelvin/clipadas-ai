@@ -19,3 +19,11 @@
 - [x] Persist rendered cuts and safely clean temporary originals without breaking re-editing; retain the original timeline privately under clips/source, still counted in usage.
 - [x] Test quotas, ownership, initialization response loss, resume, cancellation and existing editor regressions.
 - [x] Verify real multipart upload, F5 resume skipping confirmed parts, signed playback, exported-file reads, safe cleanup and mobile cancellation; remove the validation files afterward.
+## Phase 3 — Storage, durable queue and editorial calendar
+- [x] Add explicit original-only deletion with durable-cut preservation and usage refresh.
+- [x] Add owner-scoped persistent processing jobs, secure dispatch and worker callback contract, and realtime progress/retry UI.
+- [x] Queue uploaded videos and authorized YouTube links without browser processing.
+- [x] Keep censorship off by default, mask offensive words as **** and retain timed mute/export behavior.
+- [x] Add persistent publication calendar and distribute cuts on the day after the live.
+- [x] Verify authenticated real R2 upload, queue reload, realtime updates, retry, timed preview/export mute, calendar persistence, original-only deletion and final-cut playback/download; remove temporary validation records.
+- [ ] Validate long-live processing with a real external worker (waiting for worker service and secure connection).

@@ -5,7 +5,7 @@ const fixture = vi.hoisted(() => ({
   commands: [] as { name: string; input: Record<string, unknown> }[],
   filters: [] as [string,string,unknown][],
   item: {} as Record<string, unknown>, project: null as Record<string,unknown> | null,
-  quotaBlocked: false, incomplete: false, noSuchUpload: false,
+  quotaBlocked: false, incomplete: false, noSuchUpload: false, deletionBlocked: false,
   rpc: vi.fn(), signed: vi.fn(),
 }));
 vi.mock("./r2-crypto.server", () => ({ decryptR2Secret: async () => "server-secret" }));
@@ -26,7 +26,7 @@ import { handleR2Multipart } from "./r2-multipart.server";
 const owner = "461e1d29-ffa1-4105-99f3-d75674f4bacc", key = `temp/${owner}/session/video.mp4`;
 function client() {
   return {
-    rpc: async (name: string, args: unknown) => { fixture.rpc(name,args); return fixture.quotaBlocked && name === "reserve_r2_upload" ? { error: { message: "Espaço insuficiente" }, data: null } : { error: null, data: "reservation" }; },
+    rpc: async (name: string, args: unknown) => { fixture.rpc(name,args); return fixture.deletionBlocked && name === "claim_original_deletion" ? { error: { message: "Processamento pendente" }, data: null } : fixture.quotaBlocked && name === "reserve_r2_upload" ? { error: { message: "Espaço insuficiente" }, data: null } : { error: null, data: "reservation" }; },
     from: (table: string) => {
       let keyFilter: unknown;
       const chain = {
@@ -40,7 +40,7 @@ function client() {
   } as unknown as SupabaseClient<Database>;
 }
 beforeEach(() => {
-  vi.clearAllMocks(); fixture.commands=[]; fixture.filters=[]; fixture.project=null; fixture.quotaBlocked=false; fixture.incomplete=false; fixture.noSuchUpload=false;
+  vi.clearAllMocks(); fixture.commands=[]; fixture.filters=[]; fixture.project=null; fixture.quotaBlocked=false; fixture.incomplete=false; fixture.noSuchUpload=false; fixture.deletionBlocked=false;
   fixture.item={ id: "record", object_key: key, upload_id: "upload", status: "uploading", file_size: 5, file_name: "video.mp4", content_type: "video/mp4", purpose: "source", config_id: "cfg", project_id: null, clip_id: null };
 });
 const run = (data: Parameters<typeof handleR2Multipart>[0]) => handleR2Multipart(data,owner,client(),client(),"encryption");
@@ -87,6 +87,32 @@ describe("authenticated multipart boundary", () => {
   it("does not delete the source currently used by the editor", async () => {
     fixture.item["status"]="complete"; fixture.project={id:"project",video_path:key,r2_exports:{}};
     await expect(run({action:"delete_object",key})).rejects.toThrow(/necessário/);
+    expect(fixture.commands).toHaveLength(0);
+  });
+  it("requires explicit confirmation to delete a project original", async () => {
+    fixture.item["status"]="complete"; fixture.item["project_id"]="project";
+    fixture.project={id:"project",video_path:key,r2_exports:{}};
+    await expect(run({action:"delete_object",key,originalProjectId:"project"})).rejects.toThrow(/Confirme/);
+    expect(fixture.commands).toHaveLength(0);
+  });
+  it("deletes only the confirmed raw original and preserves exported cut keys", async () => {
+    const cutKey=`clips/${owner}/project/cut.mp4`;
+    fixture.item["status"]="complete"; fixture.item["project_id"]="project";
+    fixture.project={id:"project",video_path:key,r2_exports:{a:cutKey}};
+    await run({action:"delete_object",key,originalProjectId:"project",confirmed:true});
+    const removed=fixture.commands.filter(c=>c.name==="DeleteObjectCommand");
+    expect(removed.map(c=>c.input["Key"])).toEqual([key]);
+    expect(fixture.rpc).toHaveBeenCalledWith("finish_r2_upload",{p_owner:owner,p_key:key,p_status:"deleted"});
+  });
+  it("never uses original deletion to remove a finalized clip", async () => {
+    fixture.item["purpose"]="clip";fixture.item["project_id"]="project";
+    await expect(run({action:"delete_object",key,originalProjectId:"project",confirmed:true})).rejects.toThrow(/original/);
+    expect(fixture.commands).toHaveLength(0);
+  });
+  it("does not delete an original needed by a running or queued job", async () => {
+    fixture.deletionBlocked=true; fixture.item["purpose"]="source"; fixture.item["project_id"]="project";
+    fixture.project={id:"project",video_path:key,r2_exports:{}};
+    await expect(run({action:"delete_object",key,originalProjectId:"project",confirmed:true})).rejects.toThrow(/processamento/);
     expect(fixture.commands).toHaveLength(0);
   });
   it("signs completed private media for two hours", async () => {

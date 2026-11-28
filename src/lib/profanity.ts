@@ -31,12 +31,12 @@ export function isProfanity(token: string): boolean {
   return LIST.has(word) || COLLAPSED.has(collapse(word));
 }
 
-/** "porra" → "p***", keeping surrounding punctuation ("Porra!" → "P***!"). Non-profane tokens are returned unchanged. */
+/** Fully masks the offending token as **** while retaining punctuation. */
 export function maskToken(token: string): string {
   if (!isProfanity(token)) return token;
   const match = /^([^\p{L}\p{N}@$]*)([\s\S]*?)([^\p{L}\p{N}@$]*)$/u.exec(token);
-  const lead = match?.[1] ?? "", core = match?.[2] ?? token, trail = match?.[3] ?? "";
-  return `${lead}${core.slice(0, 1)}***${trail}`;
+  const lead = match?.[1] ?? "", trail = match?.[3] ?? "";
+  return `${lead}****${trail}`;
 }
 
 /** Masks every profane word in a caption text while keeping spacing; the transcript itself is never changed. */

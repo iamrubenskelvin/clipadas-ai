@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { censorGain, hasUntimedProfanity, isProfanity, maskText, maskToken, profanityIntervals } from "./profanity";
 
 describe("profanity censoring", () => {
-  it("masks keeping only the first letter", () => {
-    expect(maskToken("porra")).toBe("p***");
-    expect(maskToken("caralho")).toBe("c***");
-    expect(maskToken("merda")).toBe("m***");
+  it("masks the complete offensive word as four asterisks", () => {
+    expect(maskToken("porra")).toBe("****");
+    expect(maskToken("caralho")).toBe("****");
+    expect(maskToken("merda")).toBe("****");
   });
   it("ignores case, accents, punctuation and stretched letters", () => {
-    expect(maskToken("Porra!")).toBe("P***!");
+    expect(maskToken("Porra!")).toBe("****!");
     expect(isProfanity("DESGRAÇA")).toBe(true);
     expect(isProfanity("porraaaa")).toBe(true);
     expect(isProfanity("m3rda")).toBe(true);
@@ -17,7 +17,7 @@ describe("profanity censoring", () => {
     for (const word of ["computador", "cuidado", "disputa", "cara", "mer", "o que rola", "reputação", "acumular"]) expect(isProfanity(word)).toBe(false);
   });
   it("masks only the swear word inside a sentence", () => {
-    expect(maskText("Ah não, porra, que merda!")).toBe("Ah não, p***, que m***!");
+    expect(maskText("Ah não, porra, que merda!")).toBe("Ah não, ****, que ****!");
   });
   it("mutes the exact word interval from real word times, ignoring cues without them", () => {
     const cues = [

@@ -43,6 +43,9 @@ export type Database = {
           cues: Json
           duration: number
           id: string
+          live_ended_at: string | null
+          original_delete_pending: boolean
+          original_deleted_at: string | null
           r2_exports: Json
           user_id: string
           video_name: string
@@ -56,6 +59,9 @@ export type Database = {
           cues?: Json
           duration: number
           id?: string
+          live_ended_at?: string | null
+          original_delete_pending?: boolean
+          original_deleted_at?: string | null
           r2_exports?: Json
           user_id?: string
           video_name: string
@@ -69,6 +75,9 @@ export type Database = {
           cues?: Json
           duration?: number
           id?: string
+          live_ended_at?: string | null
+          original_delete_pending?: boolean
+          original_deleted_at?: string | null
           r2_exports?: Json
           user_id?: string
           video_name?: string
@@ -76,6 +85,83 @@ export type Database = {
           video_storage?: string
         }
         Relationships: []
+      }
+      processing_jobs: {
+        Row: {
+          completed_chunks: number
+          created_at: string
+          current_step_label: string
+          dispatched_at: string | null
+          duration_seconds: number
+          error_message: string | null
+          id: string
+          lease_expires_at: string | null
+          lease_token: string | null
+          pause_reason: string | null
+          progress_percent: number
+          project_id: string
+          retry_count: number
+          revision: number
+          source_ref: string
+          source_type: string
+          status: string
+          total_chunks: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          completed_chunks?: number
+          created_at?: string
+          current_step_label?: string
+          dispatched_at?: string | null
+          duration_seconds: number
+          error_message?: string | null
+          id?: string
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          pause_reason?: string | null
+          progress_percent?: number
+          project_id: string
+          retry_count?: number
+          revision?: number
+          source_ref: string
+          source_type: string
+          status?: string
+          total_chunks?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          completed_chunks?: number
+          created_at?: string
+          current_step_label?: string
+          dispatched_at?: string | null
+          duration_seconds?: number
+          error_message?: string | null
+          id?: string
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          pause_reason?: string | null
+          progress_percent?: number
+          project_id?: string
+          retry_count?: number
+          revision?: number
+          source_ref?: string
+          source_type?: string
+          status?: string
+          total_chunks?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "processing_jobs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "clipadas_projects"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       profiles: {
         Row: {
@@ -211,6 +297,40 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      advance_processing_job: {
+        Args: {
+          p_completed: number
+          p_error?: string
+          p_job: string
+          p_label: string
+          p_lease: string
+          p_owner: string
+          p_pause?: string
+          p_progress: number
+          p_revision: number
+          p_status: string
+          p_total: number
+        }
+        Returns: boolean
+      }
+      claim_original_deletion: {
+        Args: { p_key: string; p_owner: string; p_project: string }
+        Returns: undefined
+      }
+      claim_processing_job: {
+        Args: { p_job: string; p_owner: string }
+        Returns: string
+      }
+      enqueue_processing_job: {
+        Args: {
+          p_duration: number
+          p_owner: string
+          p_project: string
+          p_ref: string
+          p_type: string
+        }
+        Returns: string
+      }
       finish_r2_upload: {
         Args: { p_key: string; p_owner: string; p_status: string }
         Returns: undefined
@@ -249,6 +369,17 @@ export type Database = {
           p_type: string
         }
         Returns: string
+      }
+      save_processing_analysis: {
+        Args: {
+          p_clips: Json
+          p_cues: Json
+          p_job: string
+          p_lease: string
+          p_owner: string
+          p_revision: number
+        }
+        Returns: boolean
       }
     }
     Enums: {

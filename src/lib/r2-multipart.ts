@@ -14,9 +14,9 @@ export const multipartSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("complete_multipart"), ...uploadIdentity, parts: z.array(partSchema).min(1).max(10000) }),
   z.object({ action: z.literal("abort_multipart"), ...uploadIdentity }),
   z.object({ action: z.literal("get_signed_url"), key: keySchema }),
-  z.object({ action: z.literal("delete_object"), key: keySchema }),
+  z.object({ action: z.literal("delete_object"), key: keySchema, originalProjectId: z.string().uuid().optional(), confirmed: z.literal(true).optional() }),
   z.object({ action: z.literal("resume_multipart"), ...uploadIdentity }),
-  z.object({ action: z.literal("register_source"), key: keySchema, duration: z.number().finite().min(5), channel: z.string().trim().min(1).max(256), cues: z.array(cueSchema) }),
+  z.object({ action: z.literal("register_source"), key: keySchema, duration: z.number().finite().min(5).max(54000), channel: z.string().trim().min(1).max(256), cues: z.array(cueSchema) }),
   z.object({ action: z.literal("cleanup_project"), projectId: z.string().uuid() }),
 ]);
 export type MultipartAction = z.infer<typeof multipartSchema>;

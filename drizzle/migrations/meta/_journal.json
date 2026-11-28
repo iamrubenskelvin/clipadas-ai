@@ -1,5 +1,41 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795840637358,
+      "tag": "0000_phase3_processing_queue_and_original_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795840729389,
+      "tag": "0001_phase3_worker_atomic_progress",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795841096905,
+      "tag": "0002_phase3_restrict_job_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795841514027,
+      "tag": "0003_phase3_allow_youtube_queued_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795841581023,
+      "tag": "0004_phase3_job_account_cleanup",
+      "breakpoints": true
+    }
+  ]
 }
