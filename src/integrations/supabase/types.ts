@@ -98,6 +98,42 @@ export type Database = {
         }
         Relationships: []
       }
+      user_r2_configs: {
+        Row: {
+          access_key_id: string
+          account_id: string
+          bucket_name: string
+          encrypted_secret_key: string
+          id: string
+          is_connected: boolean
+          updated_at: string
+          used_bytes: number
+          user_id: string
+        }
+        Insert: {
+          access_key_id: string
+          account_id: string
+          bucket_name: string
+          encrypted_secret_key: string
+          id?: string
+          is_connected?: boolean
+          updated_at?: string
+          used_bytes?: number
+          user_id: string
+        }
+        Update: {
+          access_key_id?: string
+          account_id?: string
+          bucket_name?: string
+          encrypted_secret_key?: string
+          id?: string
+          is_connected?: boolean
+          updated_at?: string
+          used_bytes?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

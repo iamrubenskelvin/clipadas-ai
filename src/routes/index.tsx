@@ -5,6 +5,9 @@ import { Film, FileText, Upload, Youtube, Link2, Check, Loader2, ArrowRight, X }
 import { Brand } from "@/components/clipadas/Brand";
 import { AccountButton, useAuth } from "@/components/clipadas/Auth";
 import { Button } from "@/components/ui/button";
+import { R2StorageButton, useR2Status } from "@/components/clipadas/R2Storage";
+import { r2UploadWarning } from "@/lib/r2";
+import { r2Manager } from "@/lib/r2.functions";
 import { parseTranscript, hasTranscript, type TranscriptCue } from "@/lib/transcript";
 import { fmtTime } from "@/lib/clipadas";
 import { analyzeProject, uploadProject, saveProjectCues, useStore, openProject } from "@/lib/clipadas-store";
@@ -20,7 +23,8 @@ export const Route = createFileRoute("/")({ head: () => ({ meta: [
 ] }), component: Ingest });
 
 export function Ingest() {
-  const store = useStore(), { user } = useAuth(), navigate = useNavigate(), inspect = useServerFn(inspectYouTube);
+  const store = useStore(), { user } = useAuth(), navigate = useNavigate(), inspect = useServerFn(inspectYouTube), r2 = useR2Status(), manageR2 = useServerFn(r2Manager);
+  const r2Warning = user ? (r2.isLoading ? "Verificando seu armazenamento R2." : r2.error ? "Não foi possível verificar seu R2. Abra o R2 e atualize o espaço." : r2UploadWarning(r2.data)) : null;
   const [tab, setTab] = useState<"upload" | "youtube">("upload");
   const [file, setFile] = useState<File | null>(null), [duration, setDuration] = useState(0), [preview, setPreview] = useState<string>();
   const [captions, setCaptions] = useState<TranscriptCue[]>([]), [captionName, setCaptionName] = useState("");
@@ -54,6 +58,13 @@ export function Ingest() {
     if (!file || !channel.trim() || !authorized) { setError("Envie o vídeo, informe o canal e confirme sua autorização para usar o conteúdo."); return; }
     const controller = new AbortController(); abort.current = controller;
     try {
+      if (!uploaded.current) {
+        setStep("Verificando espaço no Cloudflare R2");
+        const status = await manageR2({ data: { action: "check_usage" } });
+        await r2.refetch();
+        const warning = r2UploadWarning(status);
+        if (warning) throw new Error(warning);
+      }
       setStep("Enviando vídeo para armazenamento privado");
       const id = uploaded.current ?? await uploadProject(file, duration, captions, channel.trim().replace(/^@/, ""), setStep); 
       if (uploaded.current && hasTranscript(captions)) await saveProjectCues(id, captions);
@@ -71,7 +82,7 @@ export function Ingest() {
     finally { abort.current = null; setStep(null); }
   }
   async function consult() { setError(null); setMetadata(null); setStep("Consultando informações públicas do YouTube"); try { setMetadata(await inspect({ data: { url } })); } catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível consultar o link."); } finally { setStep(null); } }
-  return <div className="min-h-screen flex flex-col"><header className="flex items-center gap-4 px-5 md:px-8 h-16 border-b border-edge"><Brand /><div className="ml-auto flex gap-2">{store.clips.length > 0 && <Button variant="secondary" asChild><Link to="/fila">Ver fila <span className="text-cyan">{store.clips.length}</span></Link></Button>}<AccountButton /></div></header>
+  return <div className="min-h-screen flex flex-col"><header className="flex items-center gap-4 px-5 md:px-8 h-16 border-b border-edge"><Brand /><div className="ml-auto flex gap-2">{store.clips.length > 0 && <Button variant="secondary" asChild><Link to="/fila">Ver fila <span className="text-cyan">{store.clips.length}</span></Link></Button>}<R2StorageButton /><AccountButton /></div></header>
     <main className="flex-1 flex items-start md:items-center justify-center px-5 py-8"><div className="w-full max-w-[640px]">
       <h1 className="font-display text-[30px] md:text-[38px] font-bold leading-tight">CLIPADAS.AI<br /><span className="bg-vice bg-clip-text text-transparent">Seu vídeo. Cortes reais.</span></h1>
       <p className="text-muted-foreground mt-3 text-[15px]">Encontre os melhores momentos da sua gravação e revise cada corte antes de exportar.</p>
@@ -82,8 +93,9 @@ export function Ingest() {
         <section className="upload-panel p-4 space-y-3"><div className="flex gap-3 items-center"><FileText className="w-6 h-6 text-pink" /><div className="min-w-0 flex-1"><p className="font-semibold text-sm break-all">{captionName || "Transcrição com horários (opcional)"}</p><p className="text-[12px] text-muted-foreground">{captions.length ? `${captions.length} legendas validadas` : "Opcional · SRT ou VTT correspondente ao vídeo"}</p></div>{captions.length > 0 && <Check className="text-cyan w-5 h-5" />}</div><input ref={subtitleInput} type="file" accept=".srt,.vtt" aria-label="Enviar transcrição SRT ou VTT" className="hidden" onChange={(e) => { void selectCaptions(e.target.files?.[0]); e.target.value = ""; }} /><Button variant="outline" disabled={!file || !!step} onClick={() => subtitleInput.current?.click()} className="w-full"><FileText />{captionName ? "Trocar transcrição" : "Selecionar SRT/VTT"}</Button></section>
         <label className="block text-[12px] text-muted-foreground">Canal na marca d’água<input aria-label="Nome do canal" value={channel} onChange={(e) => { setChannel(e.target.value.replace(/^@/, "")); uploaded.current = null; }} disabled={!!step} placeholder="@seucanal" className="mt-2 w-full h-12 border border-edge rounded-[14px] bg-background px-4 text-foreground text-[15px] outline-none" /></label>
         <label className="flex items-start gap-3 text-[12px] text-muted-foreground"><input type="checkbox" checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} disabled={!!step} className="mt-0.5" aria-label="Tenho autorização para usar o vídeo e a transcrição" />Tenho autorização para usar este vídeo e sua transcrição.</label>
+        {r2Warning && <p role="alert" className="upload-panel p-3 text-pink text-sm">{r2Warning}</p>}
         {notice && <p role="status" className="text-pink text-sm">{notice}</p>}{error && <p role="alert" className="text-destructive text-sm">{error}</p>}
-        {step ? <div className="flex gap-3 items-center" role="status"><Loader2 className="w-5 h-5 text-cyan animate-spin shrink-0" /><span className="flex-1 text-sm">{step}</span>{(step.startsWith("Analisando") || step.startsWith("Transcrevendo") || step.startsWith("Baixando")) && <Button variant="ghost" size="icon" title="Cancelar análise" aria-label="Cancelar análise" onClick={() => abort.current?.abort()}><X /></Button>}</div> : <>{!user && <div className="flex items-center justify-between gap-3"><p className="text-[12px] text-muted-foreground">Entre para salvar seus arquivos privados.</p><AccountButton /></div>}<Button variant="vice" onClick={() => void start()} disabled={!user || !file || !channel.trim() || !authorized} className="w-full h-14 rounded-full text-[15px] whitespace-normal"><Film />Analisar e encontrar cortes<ArrowRight /></Button></>}
+        {step ? <div className="flex gap-3 items-center" role="status"><Loader2 className="w-5 h-5 text-cyan animate-spin shrink-0" /><span className="flex-1 text-sm">{step}</span>{(step.startsWith("Analisando") || step.startsWith("Transcrevendo") || step.startsWith("Baixando")) && <Button variant="ghost" size="icon" title="Cancelar análise" aria-label="Cancelar análise" onClick={() => abort.current?.abort()}><X /></Button>}</div> : <>{!user && <div className="flex items-center justify-between gap-3"><p className="text-[12px] text-muted-foreground">Entre para salvar seus arquivos privados.</p><AccountButton /></div>}<Button variant="vice" onClick={() => void start()} disabled={!user || (!uploaded.current && !!r2Warning) || !file || !channel.trim() || !authorized} className="w-full h-14 rounded-full text-[15px] whitespace-normal"><Film />Analisar e encontrar cortes<ArrowRight /></Button></>}
       </div>
       {store.projects.length > 0 && <section className="mt-6"><h2 className="font-display font-semibold">Seus vídeos</h2><div className="mt-3 space-y-2">{store.projects.map((project) => <Button key={project.id} variant="ghost" className="w-full h-auto min-h-12 justify-between text-left border border-edge whitespace-normal" onClick={() => void openProject(project).then(() => navigate({ to: "/fila" })).catch((failure: unknown) => setError(failure instanceof Error ? failure.message : "Não foi possível abrir o projeto."))}><span className="min-w-0 break-all">{project.video_name}</span><ArrowRight className="shrink-0" /></Button>)}</div></section>}
     </div></main>

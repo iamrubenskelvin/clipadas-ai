@@ -33,3 +33,5 @@ use the editor.
 - Preserve the imported video-editor domain modules and their tests; routes compose them so media rendering, captions and export share the same rules.
 - Keep target TanStack bootstrap and generated Cloud clients rather than imported runtime configuration; this prevents cross-project credentials and framework regressions.
 - AI analysis uses the Lovable Gateway SDK behind a bearer-authenticated streaming endpoint; user-scoped reads and writes remain protected by row-level policies.
+- Per-user R2 credentials are handled only by authenticated server functions and stored with AES-GCM bound to the owner; browsers read safe status columns only, so credentials never cross the client boundary.
+- Phase 1 R2 checks gate new uploads while existing Cloud media paths remain unchanged; later storage transport can be added without rewriting the video editor.
