@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application architecture
+- Preserve the imported video-editor domain modules and their tests; routes compose them so media rendering, captions and export share the same rules.
+- Keep target TanStack bootstrap and generated Cloud clients rather than imported runtime configuration; this prevents cross-project credentials and framework regressions.
+- AI analysis uses the Lovable Gateway SDK behind a bearer-authenticated streaming endpoint; user-scoped reads and writes remain protected by row-level policies.

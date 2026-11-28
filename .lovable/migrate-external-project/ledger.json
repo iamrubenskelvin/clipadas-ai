@@ -1,0 +1,19 @@
+{
+  "source": "code-archive",
+  "capabilities": [
+    {"capability":"code and routes","source":"uploaded ZIP: / and /fila","outcome":"migrate","status":"inspected","next_action":"Import source preserving target framework versions; verify both routes."},
+    {"capability":"schema","source":"three SQL tables and storage policies","outcome":"migrate","status":"pending","next_action":"Create schema in Lovable Cloud."},
+    {"capability":"records","source":"no record exports bundled","outcome":"migrate","status":"pending","next_action":"Request application table CSV/JSON exports after preview."},
+    {"capability":"auth identities","source":"Google sign-in; no user export","outcome":"migrate","status":"pending","next_action":"Request original IDs and verified emails; implement secure identity mapping once export supplied."},
+    {"capability":"authorization","source":"owner-only projects, profiles and private storage","outcome":"migrate","status":"pending","next_action":"Recreate and verify isolation in Cloud."},
+    {"capability":"uploaded file bytes","source":"private clipadas-videos bucket; bytes absent","outcome":"migrate","status":"pending","next_action":"Request original videos and watermark images with object paths."},
+    {"capability":"external providers","source":"Lovable AI gateway; browser Hugging Face Whisper; YouTube oEmbed","outcome":"preserve","status":"pending","next_action":"Preserve calls and test available paths."},
+    {"capability":"public endpoints","source":"POST /api/analyze authenticates bearer","outcome":"preserve","status":"pending","next_action":"Preserve path and enforce caller identity."},
+    {"capability":"callbacks","source":"Google OAuth redirects to origin","outcome":"migrate","status":"pending","next_action":"Use target Cloud Google authentication."},
+    {"capability":"webhooks","source":"none detected in application call sites","outcome":"absent","status":"verified","next_action":null},
+    {"capability":"schedules","source":"manual planning only; no automatic social posting","outcome":"preserve","status":"pending","next_action":"Preserve manual agenda behavior and tests."},
+    {"capability":"secrets","source":"LOVABLE_API_KEY and generated Cloud config","outcome":"replace runtime configuration","status":"pending","next_action":"Check secure configuration before live AI verification."},
+    {"capability":"cutover","source":"no published URL supplied","outcome":"pending","status":"pending","next_action":"Publish only after required verification."},
+    {"capability":"verification","source":"source tests and preview","outcome":"verify","status":"pending","next_action":"Run tests and exercise authenticated upload/edit/export."}
+  ]
+}

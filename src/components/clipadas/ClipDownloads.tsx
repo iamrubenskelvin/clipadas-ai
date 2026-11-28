@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState } from "react";
+import { Copy, Download, FileText, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import type { Clip } from "@/lib/clipadas";
+import type { CaptionStyle } from "@/lib/caption-style";
+import type { WatermarkStyle } from "@/lib/watermark-style";
+import { fileStem, postText, VIDEO_WIDTH, VIDEO_HEIGHT } from "@/lib/clip-media";
+import { deliverFile } from "@/lib/downloads";
+import { renderClip } from "@/lib/clip-export";
+
+export function ClipDownloads({ clip, channel, style, watermark, watermarkImage, sourceUrl }: { clip: Clip; channel: string; style: CaptionStyle; watermark: WatermarkStyle; watermarkImage: HTMLImageElement | null; sourceUrl?: string | undefined }) {
+  const [progress, setProgress] = useState<number | null>(null);
+  const [result, setResult] = useState<{ blob: Blob; extension: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setResult(null); setProgress(null); setError(null);
+    return () => { controller.current?.abort(); };
+  }, [clip.start, clip.end, clip.watermark, clip.subtitle, clip.captions, style, watermark, watermarkImage, channel, sourceUrl]);
+
+  async function prepare() {
+    const abort = new AbortController(); controller.current = abort;
+    setProgress(0); setResult(null); setError(null);
+    try {
+      const output = await renderClip({ clip, channel, style, watermark, watermarkImage, sourceUrl, signal: abort.signal, onProgress: setProgress });
+      if (!abort.signal.aborted) setResult(output);
+    } catch (e) {
+      if (!abort.signal.aborted) setError(e instanceof Error ? e.message : "Não foi possível exportar o vídeo.");
+    } finally { if (controller.current === abort) { controller.current = null; setProgress(null); } }
+  }
+
+  async function copy(text: string) {
+    try { await navigator.clipboard.writeText(text); toast.success("Copiado para postagem"); }
+    catch { toast.error("Não foi possível copiar. Baixe o arquivo de texto."); }
+  }
+
+  function textDownload(text: string, name: string) {
+    void deliverFile(new Blob([text], { type: "text/plain;charset=utf-8" }), `${fileStem(clip.title)}-${name}.txt`).catch(() => toast.error("Não foi possível baixar o texto."));
+  }
+
+  return (
+    <section className="mt-5 border-t border-edge pt-4 space-y-3" aria-label="Downloads do clipe">
+      <h2 className="text-[14px] font-semibold flex gap-2 items-center"><Download className="w-4 h-4 text-cyan" /> Downloads · 9:16</h2>
+      <p className="text-[12px] text-muted-foreground">{sourceUrl ? `Vídeo original · ${VIDEO_WIDTH} × ${VIDEO_HEIGHT} · áudio original` : "Vídeo original indisponível. Reabra o projeto para exportar."}</p>
+      {progress !== null ? (
+        <div>
+          <div className="flex items-center gap-2 text-[13px]" role="status"><Loader2 className="w-4 h-4 animate-spin" /><span className="flex-1">Exportando {progress}%</span><Button variant="ghost" size="icon" title="Cancelar exportação" aria-label="Cancelar exportação" onClick={() => controller.current?.abort()}><X /></Button></div>
+          <progress className="w-full accent-cyan" value={progress} max={100} aria-label="Progresso da exportação" />
+          <p className="text-[11px] text-muted-foreground">Mantenha a aba aberta durante a exportação.</p>
+        </div>
+      ) : result ? (
+        <div className="flex flex-wrap gap-2 items-center">
+          <Button onClick={() => void deliverFile(result.blob, `${fileStem(clip.title)}-9x16.${result.extension}`).catch(() => toast.error("Não foi possível baixar o vídeo."))} className="bg-vice text-ink"><Download /> Baixar vídeo ({result.extension.toUpperCase()})</Button>
+          <Button variant="ghost" onClick={prepare} title="Exportar novamente" aria-label="Exportar novamente" size="icon"><Loader2 /></Button>
+        </div>
+      ) : <Button variant="outline" disabled={!sourceUrl} onClick={prepare} className="w-full whitespace-normal h-auto min-h-10"><Download /> Preparar vídeo 9:16</Button>}
+      {error && <p role="alert" className="text-destructive text-[12px]">{error}</p>}
+      <div className="space-y-1">
+        {([["Título", clip.title], ["Legenda", clip.caption], ["Hashtags", clip.hashtags]] as const).map(([label, text]) => (
+          <div key={label} className="flex items-center justify-between gap-2 text-[12px]"><span>{label}</span><div className="flex gap-1"><Button variant="ghost" size="icon" title={`Copiar ${label.toLowerCase()}`} aria-label={`Copiar ${label.toLowerCase()}`} onClick={() => void copy(text)}><Copy /></Button><Button variant="ghost" size="icon" title={`Baixar ${label.toLowerCase()}`} aria-label={`Baixar ${label.toLowerCase()}`} onClick={() => textDownload(text, label.toLowerCase())}><Download /></Button></div></div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => void copy(postText(clip))}><Copy /> Copiar postagem</Button><Button variant="outline" size="sm" onClick={() => textDownload(postText(clip), "postagem")}><FileText /> Baixar postagem (.txt)</Button></div>
+    </section>
+  );
+}
