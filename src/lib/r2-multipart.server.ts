@@ -152,9 +152,50 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
       const id = item.project_id ?? item.id;
       const { data: existing } = await user.from("clipadas_projects").select("id").eq("id", id).eq("user_id", userId).maybeSingle();
       if (!existing) {
-        const created = await user.from("clipadas_projects").insert({ id, user_id: userId, channel: data.channel, video_path: item.object_key, video_storage: "r2", video_name: item.file_name, duration: data.duration, cues: data.cues as unknown as Json }); check(created.error);
+        const safeDuration = Math.max(0, Math.round(Number(data.duration) || 0));
+        const safeChannel = String(data.channel || "").trim() || "DEFAULT";
+        const created = await user.from("clipadas_projects").insert({
+          id,
+          user_id: userId,
+          channel: safeChannel,
+          video_path: item.object_key,
+          video_storage: "r2",
+          video_name: item.file_name,
+          duration: safeDuration,
+          cues: data.cues as unknown as Json,
+        });
+        if (created.error) {
+          console.error("[register_source] Falha no insert de clipadas_projects:", {
+            message: created.error.message,
+            code: created.error.code,
+            details: created.error.details,
+            hint: created.error.hint,
+            id,
+            userId,
+            safeDuration,
+            safeChannel,
+          });
+        }
+        check(created.error);
       }
-      const linked = await admin.from("r2_uploads").update({ project_id: id }).eq("id", item.id).eq("user_id", userId); check(linked.error);
+
+      const linked = await admin
+        .from("r2_uploads")
+        .update({ project_id: id })
+        .eq("id", item.id)
+        .eq("user_id", userId);
+      if (linked.error) {
+        console.error("[register_source] Falha no update de r2_uploads:", {
+          message: linked.error.message,
+          code: linked.error.code,
+          details: linked.error.details,
+          hint: linked.error.hint,
+          uploadId: item.id,
+          projectId: id,
+          userId,
+        });
+      }
+      check(linked.error);
       await enqueueR2Job(admin, userId, id, item.object_key, data.duration);
       return { key: item.object_key, projectId: id };
     }
