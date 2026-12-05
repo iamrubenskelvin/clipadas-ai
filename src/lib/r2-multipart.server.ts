@@ -8,7 +8,17 @@ import { assertOwnerKey, r2SafeFileName, R2_PART_BYTES, R2_PART_URL_SECONDS, R2_
 import { enqueueR2Job } from "./processing.server";
 
 type Client = SupabaseClient<Database>;
-const check = (error: { message: string } | null) => { if (error) throw new Error("Não foi possível salvar o estado do envio R2. Tente novamente.", { cause: error }); };
+const check = (error: { message: string; code?: string; details?: string; hint?: string } | null) => {
+  if (error) {
+    console.error("[r2-multipart] Falha ao salvar estado no banco:", {
+      message: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+    });
+    throw new Error("Não foi possível salvar o estado do envio R2. Tente novamente.", { cause: error });
+  }
+};
 export async function listR2Parts(client: S3Client, bucket: string, key: string, uploadId: string) {
   const parts: { PartNumber?: number | undefined; ETag?: string | undefined; Size?: number | undefined }[] = [];
   let marker: string | undefined;
