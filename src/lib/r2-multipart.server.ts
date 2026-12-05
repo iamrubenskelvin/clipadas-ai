@@ -61,8 +61,12 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
       const key = data.projectId ? `clips/${userId}/${data.projectId}/${requestId}/${r2SafeFileName(data.fileName)}` : `temp/${userId}/${requestId}/${r2SafeFileName(data.fileName)}`;
       const existing = await admin.from("r2_uploads").select("id, file_size, file_name, upload_id, status").eq("object_key", key).eq("user_id", userId).maybeSingle(); check(existing.error);
       if (existing.data) {
-        if (existing.data.file_size !== data.fileSize || existing.data.file_name !== data.fileName) throw new Error("Este envio pertence a outro arquivo.");
+        if (existing.data.file_name !== data.fileName) throw new Error("Este envio pertence a outro arquivo.");
         if (existing.data.status === "aborted" || existing.data.status === "deleted") throw new Error("Este envio foi cancelado. Inicie um novo envio.");
+        if (existing.data.file_size !== data.fileSize && existing.data.status !== "complete") {
+          const updatedSize = await admin.from("r2_uploads").update({ file_size: data.fileSize }).eq("id", existing.data.id).eq("user_id", userId);
+          check(updatedSize.error);
+        }
         if (existing.data.upload_id) return { key, uploadId: existing.data.upload_id, complete: existing.data.status === "complete" };
       } else {
         const usage = await readR2Usage(config);
@@ -75,7 +79,7 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
         const recovered = lost?.Uploads?.find((upload) => upload.Key === key && upload.UploadId)?.UploadId;
         const result = recovered ? { UploadId: recovered } : await client.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: data.contentType }));
         if (!result.UploadId) throw new Error("R2 não iniciou o envio.");
-        const saved = await admin.from("r2_uploads").update({ upload_id: result.UploadId, status: "uploading" }).eq("object_key", key).eq("user_id", userId).select("id, upload_id").maybeSingle();
+        const saved = await admin.from("r2_uploads").update({ upload_id: result.UploadId, status: "uploading", file_size: data.fileSize }).eq("object_key", key).eq("user_id", userId).select("id, upload_id").maybeSingle();
         if (saved.error) throw new Error(`Falha ao salvar upload_id no banco: ${saved.error.message}`);
         if (!saved.data) throw new Error("Registro de upload não encontrado após reserva.");
         return { key, uploadId: saved.data.upload_id || result.UploadId };
