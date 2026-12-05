@@ -53,13 +53,13 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
     if (data.action === "init_multipart") {
       if (!!data.projectId !== !!data.clipId) throw new Error("Informe o projeto e o corte juntos.");
       if (data.projectId) {
-        const { data: project, error } = await user.from("clipadas_projects").select("id, clips").eq("id", data.projectId).eq("user_id", userId).maybeSingle(); check(error);
+        const { data: project, error } = await admin.from("clipadas_projects").select("id, clips").eq("id", data.projectId).eq("user_id", userId).maybeSingle(); check(error);
         const clips = project?.clips as unknown as { id: string }[] | undefined;
         if (!project || !clips?.some((clip) => clip.id === data.clipId)) throw new Error("Corte não encontrado na sua conta.");
       }
       const requestId = data.requestId ?? crypto.randomUUID();
       const key = data.projectId ? `clips/${userId}/${data.projectId}/${requestId}/${r2SafeFileName(data.fileName)}` : `temp/${userId}/${requestId}/${r2SafeFileName(data.fileName)}`;
-      const existing = await user.from("r2_uploads").select("file_size, file_name, upload_id, status").eq("object_key", key).eq("user_id", userId).eq("config_id", cfg.id).maybeSingle(); check(existing.error);
+      const existing = await admin.from("r2_uploads").select("file_size, file_name, upload_id, status").eq("object_key", key).eq("user_id", userId).eq("config_id", cfg.id).maybeSingle(); check(existing.error);
       if (existing.data) {
         if (existing.data.file_size !== data.fileSize || existing.data.file_name !== data.fileName) throw new Error("Este envio pertence a outro arquivo.");
         if (existing.data.status === "aborted" || existing.data.status === "deleted") throw new Error("Este envio foi cancelado. Inicie um novo envio.");
@@ -71,20 +71,20 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
         if (reserved.error) throw new Error(reserved.error.message.includes("Espaço insuficiente") ? "Espaço insuficiente no R2: este envio ultrapassa o limite seguro de 8,5 GB." : "Não foi possível reservar espaço no R2. Retome o mesmo envio para tentar novamente.", { cause: reserved.error });
       }
       try {
-        const lost = existing.data ? await client.send(new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: key })) : null;
+        const lost = await client.send(new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: key }));
         const recovered = lost?.Uploads?.find((upload) => upload.Key === key && upload.UploadId)?.UploadId;
         const result = recovered ? { UploadId: recovered } : await client.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: data.contentType }));
         if (!result.UploadId) throw new Error("R2 não iniciou o envio.");
-        const saved = await admin.from("r2_uploads").update({ upload_id: result.UploadId, status: "uploading" }).eq("object_key", key).eq("user_id", userId).eq("status", "reserved").select("id").maybeSingle();
+        const saved = await admin.from("r2_uploads").update({ upload_id: result.UploadId, status: "uploading" }).eq("object_key", key).eq("user_id", userId).in("status", ["reserved", "uploading"]).select("id").maybeSingle();
         if (saved.error || !saved.data) {
-          const current = await user.from("r2_uploads").select("upload_id, status").eq("object_key", key).eq("user_id", userId).maybeSingle();
-          if (current.data?.upload_id === result.UploadId && current.data.status === "uploading") return { key, uploadId: result.UploadId };
+          const current = await admin.from("r2_uploads").select("upload_id, status").eq("object_key", key).eq("user_id", userId).maybeSingle();
+          if (current.data?.upload_id && current.data.status === "uploading") return { key, uploadId: current.data.upload_id };
           await client.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: result.UploadId }));
           if (saved.error) check(saved.error);
-          throw new Error("O envio foi cancelado ou inicializado em outra aba. Retome para conferir o estado atual.");
+          throw new Error("Não foi possível iniciar o envio multipart no R2.");
         }
         return { key, uploadId: result.UploadId };
-      } catch (error) { throw error; } // Keep its reservation and request identity until resume or explicit cancellation.
+      } catch (error) { throw error; }
     }
     if (data.action === "cleanup_project") {
       const { data: project, error } = await user.from("clipadas_projects").select("id, video_path, video_storage, clips, r2_exports").eq("id", data.projectId).eq("user_id", userId).maybeSingle(); check(error);
@@ -106,12 +106,10 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
         durableKey = `clips/${userId}/${project.id}/source/${r2SafeFileName(source.file_name)}`;
         const existing = await admin.from("r2_uploads").select("id, status").eq("object_key", durableKey).eq("user_id", userId).eq("config_id", cfg.id).maybeSingle(); check(existing.error);
         if (!existing.data) {
-          // The transient copy also consumes space: reserve it before touching R2.
           const reserved = await admin.rpc("reserve_r2_upload", { p_owner: userId, p_key: durableKey, p_name: source.file_name, p_size: source.file_size, p_type: source.content_type, p_purpose: "source", p_project: project.id });
           if (reserved.error?.message.includes("Espaço insuficiente")) return { cleaned: false, cleanupPending: true };
           check(reserved.error);
         }
-        // The editor depends on the original timeline. Move it out of temp, never destroy re-editing media.
         if (existing.data?.status !== "complete") {
           await copyLargeObject(client, bucket, oldKey, durableKey, source.file_size, source.content_type);
           const finished = await admin.rpc("finish_r2_upload", { p_owner: userId, p_key: durableKey, p_status: "complete" }); check(finished.error);
@@ -125,11 +123,9 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
       }
       return { cleaned: true, key: durableKey };
     }
-    // Registry membership AND account-bound config prevent arbitrary paths or substituted upload IDs.
     const { data: item, error } = await user.from("r2_uploads").select("*").eq("object_key", data.key).eq("user_id", userId).eq("config_id", cfg.id).maybeSingle(); check(error);
     if (!item) {
       if (data.action === "abort_multipart" && data.uploadId === "initializing") {
-        // A tombstone wins races with an initialization still scanning the bucket after F5.
         const cancelled = await admin.from("r2_uploads").insert({ user_id: userId, config_id: cfg.id, object_key: data.key, file_name: data.key.split("/").at(-1) ?? "cancelled.mp4", file_size: 1, content_type: "video/mp4", purpose: "source", status: "aborted" });
         if (cancelled.error?.code === "23505") return handleR2Multipart(data, userId, user, admin, encryptionKey);
         check(cancelled.error);
@@ -186,7 +182,7 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
         }
       }
       const cancelled = await admin.rpc("finish_r2_upload", { p_owner: userId, p_key: item.object_key, p_status: "aborted" }); check(cancelled.error);
-      return { key: item.object_key };
+      return { key: data.key };
     }
     if (item.status === "aborted" || item.status === "deleted") throw new Error("Este envio foi cancelado. Inicie um novo envio.");
     if (data.action === "sign_part") {
@@ -205,7 +201,6 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
     let parts;
     try { parts = await listR2Parts(client, bucket, item.object_key, data.uploadId); }
     catch (error) {
-      // CompleteMultipart may have succeeded immediately before F5 or a lost response.
       if (error instanceof Error && error.name === "NoSuchUpload") {
         const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: item.object_key }));
         if (head.ContentLength === item.file_size) return finishUpload();
