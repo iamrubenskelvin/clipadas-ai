@@ -50,7 +50,7 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
   const config = { account_id: cfg.account_id, bucket_name: cfg.bucket_name, access_key_id: cfg.access_key_id, secret_access_key: await decryptR2Secret(cfg.encrypted_secret_key, encryptionKey, userId) };
   const client = r2Client(config), bucket = cfg.bucket_name;
   try {
-    if (data.action === "init_multipart") {
+   if (data.action === "init_multipart") {
       if (!!data.projectId !== !!data.clipId) throw new Error("Informe o projeto e o corte juntos.");
       if (data.projectId) {
         const { data: project, error } = await admin.from("clipadas_projects").select("id, clips").eq("id", data.projectId).eq("user_id", userId).maybeSingle(); check(error);
@@ -59,7 +59,7 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
       }
       const requestId = data.requestId ?? crypto.randomUUID();
       const key = data.projectId ? `clips/${userId}/${data.projectId}/${requestId}/${r2SafeFileName(data.fileName)}` : `temp/${userId}/${requestId}/${r2SafeFileName(data.fileName)}`;
-      const existing = await admin.from("r2_uploads").select("file_size, file_name, upload_id, status").eq("object_key", key).eq("user_id", userId).eq("config_id", cfg.id).maybeSingle(); check(existing.error);
+      const existing = await admin.from("r2_uploads").select("id, file_size, file_name, upload_id, status").eq("object_key", key).eq("user_id", userId).maybeSingle(); check(existing.error);
       if (existing.data) {
         if (existing.data.file_size !== data.fileSize || existing.data.file_name !== data.fileName) throw new Error("Este envio pertence a outro arquivo.");
         if (existing.data.status === "aborted" || existing.data.status === "deleted") throw new Error("Este envio foi cancelado. Inicie um novo envio.");
@@ -68,22 +68,17 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
         const usage = await readR2Usage(config);
         const refreshed = await admin.rpc("reconcile_r2_usage", { p_owner: userId, p_observed: usage, p_before: cfg.updated_at }); check(refreshed.error);
         const reserved = await admin.rpc("reserve_r2_upload", { p_owner: userId, p_key: key, p_name: data.fileName, p_size: data.fileSize, p_type: data.contentType, p_purpose: data.projectId ? "clip" : "source", ...(data.projectId ? { p_project: data.projectId } : {}), ...(data.clipId ? { p_clip: data.clipId } : {}) });
-        if (reserved.error) throw new Error(reserved.error.message.includes("Espaço insuficiente") ? "Espaço insuficiente no R2: este envio ultrapassa o limite seguro de 8,5 GB." : "Não foi possível reservar espaço no R2. Retome o mesmo envio para tentar novamente.", { cause: reserved.error });
+        if (reserved.error) throw new Error(reserved.error.message.includes("Espaço insuficiente") ? "Espaço insuficiente no R2: este envio ultrapassa o limite seguro de 8,5 GB." : `Não foi possível reservar espaço no R2 (${reserved.error.message}).`, { cause: reserved.error });
       }
       try {
         const lost = await client.send(new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: key }));
         const recovered = lost?.Uploads?.find((upload) => upload.Key === key && upload.UploadId)?.UploadId;
         const result = recovered ? { UploadId: recovered } : await client.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: data.contentType }));
         if (!result.UploadId) throw new Error("R2 não iniciou o envio.");
-        const saved = await admin.from("r2_uploads").update({ upload_id: result.UploadId, status: "uploading" }).eq("object_key", key).eq("user_id", userId).in("status", ["reserved", "uploading"]).select("id").maybeSingle();
-        if (saved.error || !saved.data) {
-          const current = await admin.from("r2_uploads").select("upload_id, status").eq("object_key", key).eq("user_id", userId).maybeSingle();
-          if (current.data?.upload_id && current.data.status === "uploading") return { key, uploadId: current.data.upload_id };
-          await client.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: result.UploadId }));
-          if (saved.error) check(saved.error);
-          throw new Error("Não foi possível iniciar o envio multipart no R2.");
-        }
-        return { key, uploadId: result.UploadId };
+        const saved = await admin.from("r2_uploads").update({ upload_id: result.UploadId, status: "uploading" }).eq("object_key", key).eq("user_id", userId).select("id, upload_id").maybeSingle();
+        if (saved.error) throw new Error(`Falha ao salvar upload_id no banco: ${saved.error.message}`);
+        if (!saved.data) throw new Error("Registro de upload não encontrado após reserva.");
+        return { key, uploadId: saved.data.upload_id || result.UploadId };
       } catch (error) { throw error; }
     }
     if (data.action === "cleanup_project") {
