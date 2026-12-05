@@ -16,16 +16,43 @@ export async function dispatchProcessingJob(admin: Client, jobId: string, owner:
   if (reserved.error) throw new Error("Não foi possível enviar o trabalho.");
   if (!reserved.data) return { dispatched: false, message: "Trabalho já enviado." };
   try {
-    const response = await fetch(target, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ job_id: jobId, user_id: owner }), signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error("dispatch-rejected");
+    const response = await fetch(target, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ job_id: jobId, user_id: owner }),
+      signal: AbortSignal.timeout(45000),
+    });
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => "");
+      console.error("[dispatchProcessingJob] Worker rejeitou chamada:", response.status, errBody);
+      throw new Error("dispatch-rejected");
+    }
     return { dispatched: true, message: "Live enviada para processamento em segundo plano." };
-  } catch {
+  } catch (err) {
+    console.error("[dispatchProcessingJob] Falha ao enviar para o worker:", {
+      url: target.toString(),
+      jobId,
+      error: err instanceof Error ? err.message : String(err),
+    });
     // An unknown delivery is never automatically replayed. The owner can explicitly retry.
-    const failed = await admin.from("processing_jobs").update({ status: "failed", error_message: "Não foi possível confirmar o envio ao processador. Verifique o serviço antes de tentar novamente.", current_step_label: "Falha ao enviar", updated_at: new Date().toISOString() }).eq("id", jobId).eq("user_id", owner).eq("status", "queued");
+    const failed = await admin
+      .from("processing_jobs")
+      .update({
+        status: "failed",
+        error_message: "Não foi possível confirmar o envio ao processador. Verifique o serviço antes de tentar novamente.",
+        current_step_label: "Falha ao enviar",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", jobId)
+      .eq("user_id", owner)
+      .eq("status", "queued");
     if (failed.error) throw new Error("Não foi possível registrar a falha do processador.");
     return { dispatched: false, message: "Falha ao enviar. O vídeo continua salvo." };
   }
-}
 export async function enqueueR2Job(admin: Client, owner: string, projectId: string, source: string, duration: number) {
   const created = await admin.rpc("enqueue_processing_job", { p_owner: owner, p_project: projectId, p_type: "r2_upload", p_ref: source, p_duration: Math.ceil(duration) });
   if (created.error || !created.data) throw new Error("O vídeo foi salvo, mas não foi possível adicioná-lo à fila. Abra o projeto e tente novamente.");
