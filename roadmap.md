@@ -26,4 +26,9 @@
 - [x] Keep censorship off by default, mask offensive words as **** and retain timed mute/export behavior.
 - [x] Add persistent publication calendar and distribute cuts on the day after the live.
 - [x] Verify authenticated real R2 upload, queue reload, realtime updates, retry, timed preview/export mute, calendar persistence, original-only deletion and final-cut playback/download; remove temporary validation records.
-- [ ] Validate long-live processing with a real external worker (waiting for worker service and secure connection).
+- [ ] Validate long-live processing with the Render worker (waiting for evidence of the real failing multipart callback).
+
+## Render worker multipart diagnostics
+- [x] Test YouTube source initialization with job requestId and no projectId, including reuse.
+- [x] Preserve database/R2 causes and log sanitized real errors in the worker callback catch.
+- [ ] Identify the production multipart exception (waiting for the failing callback to reach this deployment).

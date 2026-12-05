@@ -5,7 +5,7 @@ const fixture = vi.hoisted(() => ({
   commands: [] as { name: string; input: Record<string, unknown> }[],
   filters: [] as [string,string,unknown][],
   item: {} as Record<string, unknown>, project: null as Record<string,unknown> | null,
-  quotaBlocked: false, incomplete: false, noSuchUpload: false, deletionBlocked: false,
+  quotaBlocked: false, incomplete: false, noSuchUpload: false, deletionBlocked: false, materializeReservation: false,
   rpc: vi.fn(), signed: vi.fn(),
 }));
 vi.mock("./r2-crypto.server", () => ({ decryptR2Secret: async () => "server-secret" }));
@@ -26,13 +26,21 @@ import { handleR2Multipart } from "./r2-multipart.server";
 const owner = "461e1d29-ffa1-4105-99f3-d75674f4bacc", key = `temp/${owner}/session/video.mp4`;
 function client() {
   return {
-    rpc: async (name: string, args: unknown) => { fixture.rpc(name,args); return fixture.deletionBlocked && name === "claim_original_deletion" ? { error: { message: "Processamento pendente" }, data: null } : fixture.quotaBlocked && name === "reserve_r2_upload" ? { error: { message: "Espaço insuficiente" }, data: null } : { error: null, data: "reservation" }; },
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      fixture.rpc(name,args);
+      if (fixture.materializeReservation && name === "reserve_r2_upload" && !fixture.quotaBlocked) fixture.item = { id: "reservation", object_key: args["p_key"], file_name: args["p_name"], file_size: args["p_size"], status: "reserved", upload_id: null };
+      return fixture.deletionBlocked && name === "claim_original_deletion" ? { error: { message: "Processamento pendente" }, data: null } : fixture.quotaBlocked && name === "reserve_r2_upload" ? { error: { message: "Espaço insuficiente" }, data: null } : { error: null, data: "reservation" };
+    },
     from: (table: string) => {
       let keyFilter: unknown;
+      let update: Record<string, unknown> | undefined;
       const chain = {
-        select: () => chain, update: () => chain, insert: () => chain,
+        select: () => chain, update: (value: Record<string, unknown>) => { update = value; return chain; }, insert: () => chain,
         eq: (field: string,value: unknown) => { fixture.filters.push([table,field,value]); if(field==="object_key")keyFilter=value; return chain; },
-        maybeSingle: async () => ({ error: null, data: table === "user_r2_configs" ? { id: "cfg", account_id: "a".repeat(32), bucket_name: "bucket", access_key_id: "access", encrypted_secret_key: "ciphertext", is_connected: true,updated_at:"2026-11-28T00:00:00Z" } : table === "r2_uploads" ? (!keyFilter || keyFilter===fixture.item["object_key"] ? fixture.item : null) : fixture.project }),
+        maybeSingle: async () => {
+          if (fixture.materializeReservation && table === "r2_uploads" && update && keyFilter === fixture.item["object_key"]) Object.assign(fixture.item, update);
+          return { error: null, data: table === "user_r2_configs" ? { id: "cfg", account_id: "a".repeat(32), bucket_name: "bucket", access_key_id: "access", encrypted_secret_key: "ciphertext", is_connected: true,updated_at:"2026-11-28T00:00:00Z" } : table === "r2_uploads" ? (!keyFilter || keyFilter===fixture.item["object_key"] ? fixture.item : null) : fixture.project };
+        },
         then: (resolve: (value: { error: null; data: unknown[] }) => unknown) => Promise.resolve({ error: null, data: fixture.project ? [fixture.project] : [] }).then(resolve),
       };
       return chain;
@@ -40,11 +48,27 @@ function client() {
   } as unknown as SupabaseClient<Database>;
 }
 beforeEach(() => {
-  vi.clearAllMocks(); fixture.commands=[]; fixture.filters=[]; fixture.project=null; fixture.quotaBlocked=false; fixture.incomplete=false; fixture.noSuchUpload=false; fixture.deletionBlocked=false;
+  vi.clearAllMocks(); fixture.commands=[]; fixture.filters=[]; fixture.project=null; fixture.quotaBlocked=false; fixture.incomplete=false; fixture.noSuchUpload=false; fixture.deletionBlocked=false; fixture.materializeReservation=false;
   fixture.item={ id: "record", object_key: key, upload_id: "upload", status: "uploading", file_size: 5, file_name: "video.mp4", content_type: "video/mp4", purpose: "source", config_id: "cfg", project_id: null, clip_id: null };
 });
 const run = (data: Parameters<typeof handleR2Multipart>[0]) => handleR2Multipart(data,owner,client(),client(),"encryption");
 describe("authenticated multipart boundary", () => {
+  it("initializes the YouTube source with job requestId and no projectId, then reuses it", async () => {
+    const requestId = "00000000-0000-4000-8000-000000000001";
+    const sourceKey = `temp/${owner}/${requestId}/youtube-source.mp4`;
+    fixture.materializeReservation = true;
+    const operation = { action: "init_multipart" as const, requestId, fileName: "youtube-source.mp4", fileSize: 10485763, contentType: "video/mp4" };
+    await expect(run(operation)).resolves.toEqual({ key: sourceKey, uploadId: "upload" });
+    expect(fixture.rpc).toHaveBeenCalledWith("reserve_r2_upload", { p_owner: owner, p_key: sourceKey, p_name: "youtube-source.mp4", p_size: 10485763, p_type: "video/mp4", p_purpose: "source" });
+    expect(fixture.commands.map(command => command.name)).toEqual(["CreateMultipartUploadCommand"]);
+    await expect(run(operation)).resolves.toMatchObject({ key: sourceKey, uploadId: "upload" });
+    expect(fixture.rpc.mock.calls.filter(call => call[0] === "reserve_r2_upload")).toHaveLength(1);
+    expect(fixture.commands).toHaveLength(1);
+  });
+  it("preserves the reservation error as the cause for server diagnostics", async () => {
+    fixture.quotaBlocked = true;
+    await expect(run({ action: "init_multipart", requestId: "00000000-0000-4000-8000-000000000001", fileName: "youtube-source.mp4", fileSize: 5, contentType: "video/mp4" })).rejects.toMatchObject({ cause: { message: "Espaço insuficiente" } });
+  });
   it("denies another owner before reading credentials or issuing S3 commands", async () => {
     await expect(run({ action: "get_signed_url", key: "temp/another-owner/session/video.mp4" })).rejects.toThrow(/pertence/);
     expect(fixture.commands).toHaveLength(0); expect(fixture.filters).toHaveLength(0);

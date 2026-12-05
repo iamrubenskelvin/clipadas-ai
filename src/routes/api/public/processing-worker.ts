@@ -14,5 +14,14 @@ export const Route = createFileRoute("/api/public/processing-worker")({ server: 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { handleProcessingWorker } = await import("@/lib/processing-worker.server");
   try { return await handleProcessingWorker(input.data, supabaseAdmin, process.env["R2_ENCRYPTION_KEY"] ?? ""); }
-  catch { return Response.json({ message: "Não foi possível atualizar o trabalho. O progresso salvo foi preservado." }, { status: 500 }); }
+  catch (error) {
+    const { workerErrorDiagnostic } = await import("@/lib/processing-worker-errors.server");
+    console.error("[processing-worker] Callback failed", {
+      job_id: input.data.job_id,
+      action: input.data.action,
+      ...(input.data.action === "multipart" ? { operation: input.data.operation.action } : {}),
+      error: workerErrorDiagnostic(error, [token, process.env["R2_ENCRYPTION_KEY"] ?? ""]),
+    });
+    return Response.json({ message: "Não foi possível atualizar o trabalho. O progresso salvo foi preservado." }, { status: 500 });
+  }
 } } } });

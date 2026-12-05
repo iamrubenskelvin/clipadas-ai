@@ -40,5 +40,6 @@ use the editor.
 - Disconnect scrubs R2 credentials but retains the configuration identity, and reconnection cannot switch buckets with linked media, so saved projects remain reconnectable.
 - Long-video work is persisted in owner-scoped jobs and dispatched by authenticated server functions to an external processor; the app worker cannot run native video tools, so missing configuration leaves jobs queued without simulated progress.
 - Worker callbacks require a shared server-only token, a job-specific expiring database lease and monotonic revisions; this prevents duplicate execution and unauthorized cross-project media operations.
+- Worker failures retain causal database/R2 errors and log only sanitized server diagnostics; this enables debugging without exposing credentials, SDK requests or signed URLs.
 - Processing changes use private per-owner data-free Realtime broadcasts and debounced query invalidation; this avoids broadcasting large job rows or source references.
 - Calendar entries reuse clip metadata in owned projects, with a saved live date and explicit publication status; scheduling never implies delivery to social networks.

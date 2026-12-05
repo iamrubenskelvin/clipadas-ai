@@ -8,7 +8,7 @@ import { assertOwnerKey, r2SafeFileName, R2_PART_BYTES, R2_PART_URL_SECONDS, R2_
 import { enqueueR2Job } from "./processing.server";
 
 type Client = SupabaseClient<Database>;
-const check = (error: { message: string } | null) => { if (error) throw new Error("Não foi possível salvar o estado do envio R2. Tente novamente."); };
+const check = (error: { message: string } | null) => { if (error) throw new Error("Não foi possível salvar o estado do envio R2. Tente novamente.", { cause: error }); };
 export async function listR2Parts(client: S3Client, bucket: string, key: string, uploadId: string) {
   const parts: { PartNumber?: number | undefined; ETag?: string | undefined; Size?: number | undefined }[] = [];
   let marker: string | undefined;
@@ -68,7 +68,7 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
         const usage = await readR2Usage(config);
         const refreshed = await admin.rpc("reconcile_r2_usage", { p_owner: userId, p_observed: usage, p_before: cfg.updated_at }); check(refreshed.error);
         const reserved = await admin.rpc("reserve_r2_upload", { p_owner: userId, p_key: key, p_name: data.fileName, p_size: data.fileSize, p_type: data.contentType, p_purpose: data.projectId ? "clip" : "source", ...(data.projectId ? { p_project: data.projectId } : {}), ...(data.clipId ? { p_clip: data.clipId } : {}) });
-        if (reserved.error) throw new Error(reserved.error.message.includes("Espaço insuficiente") ? "Espaço insuficiente no R2: este envio ultrapassa o limite seguro de 8,5 GB." : "Não foi possível reservar espaço no R2. Retome o mesmo envio para tentar novamente.");
+        if (reserved.error) throw new Error(reserved.error.message.includes("Espaço insuficiente") ? "Espaço insuficiente no R2: este envio ultrapassa o limite seguro de 8,5 GB." : "Não foi possível reservar espaço no R2. Retome o mesmo envio para tentar novamente.", { cause: reserved.error });
       }
       try {
         const lost = existing.data ? await client.send(new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: key })) : null;
@@ -222,9 +222,9 @@ export async function handleR2Multipart(data: MultipartAction, userId: string, u
   } catch (error) {
     if (error && typeof error === "object" && "$metadata" in error) {
       const code = (error.$metadata as { httpStatusCode?: number }).httpStatusCode;
-      if (code === 401 || code === 403) throw new Error("O R2 recusou a operação. Use chaves com permissão de leitura e escrita de objetos neste bucket.");
-      if (code === 404) throw new Error("O envio ou arquivo não existe mais no R2. Cancele este envio e selecione o vídeo novamente.");
-      throw new Error("O R2 não respondeu. Seu envio foi preservado; tente retomar quando a conexão voltar.");
+      if (code === 401 || code === 403) throw new Error("O R2 recusou a operação. Use chaves com permissão de leitura e escrita de objetos neste bucket.", { cause: error });
+      if (code === 404) throw new Error("O envio ou arquivo não existe mais no R2. Cancele este envio e selecione o vídeo novamente.", { cause: error });
+      throw new Error("O R2 não respondeu. Seu envio foi preservado; tente retomar quando a conexão voltar.", { cause: error });
     }
     throw error;
   } finally { client.destroy(); }

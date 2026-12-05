@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { assertOwnerKey, assertSameUpload, multipartSchema, pendingSchema, R2_PART_BYTES, R2_PART_URL_SECONDS, R2_READ_URL_SECONDS, r2FitsQuota, validateUploadedParts } from "./r2-multipart";
 const pending = { owner: "owner", key: "temp/owner/id/video.mp4", uploadId: "upload", fileName: "video.mp4", fileSize: 20, contentType: "video/mp4", completedParts: [], complete: false };
 describe("Phase 2 storage rules", () => {
+  it("accepts a YouTube source requestId without projectId or clipId", () => {
+    const operation = { action: "init_multipart", fileName: "youtube-source.mp4", fileSize: 10485763, contentType: "video/mp4", requestId: "00000000-0000-4000-8000-000000000001" };
+    expect(multipartSchema.parse(operation)).toEqual(operation);
+  });
   it("permits exactly 9126805504 bytes including the new file", () => {
     expect(r2FitsQuota(9126805503, 1)).toBe(true);
     expect(r2FitsQuota(9126805503, 2)).toBe(false);
